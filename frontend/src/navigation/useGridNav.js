@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { showFocus, takeInput } from '../input/input.js'
+import { isTyping, showFocus, takeInput } from '../input/input.js'
 import { useSettings } from '../settings.js'
 import { sayLabel } from '../talk/speak.js'
 import { move, pick, scan, settle, TURNS, usable } from './grid.js'
@@ -29,6 +29,7 @@ export function useGridNav(rows, { start, onBack } = {}) {
     if (!element) return
     const row = command === 'PRESS' && pick(reachable, focus)
     if (command === 'HERE') {
+      if (isTyping()) return
       element.focus()
       if (speakFocus) sayLabel(element.ariaLabel ?? element.innerText)
     } else if (row) setFocus(row)

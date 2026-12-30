@@ -227,6 +227,26 @@ test('caregiver phrases, undo and pagination work on this device', async () => {
   assert.deepEqual(page.errors, [])
 })
 
+test('scanning waits while a helper types, and goes on when the text field is forgotten', async () => {
+  const page = await open('settings/phrases', { mode: 'switch', scanMs: SCAN_MS })
+  const field = page.getByLabel('New phrase')
+  await page.mouse.move(5, 5)
+  await field.hover()
+  await field.click()
+  for (const word of ['Open ', 'the ', 'window']) {
+    await page.keyboard.type(word)
+    await page.clock.runFor(4 * SCAN_MS)
+  }
+  assert.equal(await field.inputValue(), 'Open the window')
+  await page.keyboard.press('Enter')
+  await page.getByText('Open the window').waitFor()
+  await page.getByRole('button', { name: 'Edit: Open the window' }).click()
+  await page.keyboard.type('!')
+  assert.equal(await page.getByLabel('Edit phrase').inputValue(), 'Open the window!')
+  await page.clock.runFor(30000)
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BUTTON')
+})
+
 test('voice settings load late voices and status reflects /api/health honestly', async () => {
   const page = await open('settings/voice')
   await page.evaluate(() => {

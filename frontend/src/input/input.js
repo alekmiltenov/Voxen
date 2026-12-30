@@ -10,6 +10,7 @@ import { sources } from './sources.js'
 // item, PRESS is the switch. HERE asks a screen to show where its focus is.
 
 const SILENT_MS = 1500 // a sensor that says nothing for this long is lost
+const TYPING_MS = 20000 // a text field in which nobody typed for this long is forgotten
 const DIRECTIONS = ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER']
 const KEYS = { ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown: 'DOWN', Enter: 'SELECT', ' ': 'SELECT', Escape: 'BACK' }
 
@@ -22,8 +23,14 @@ let nextStep
 
 const toTop = (command) => layers.at(-1)?.(command)
 
+// Scanning and sensors wait while a helper types, or they would take the cursor away. A forgotten text field must not
+// stop anybody.
+let typedAt = 0
+const isField = (element) => element?.matches?.(':read-write, select')
+export const isTyping = () => isField(document.activeElement) && performance.now() - typedAt < TYPING_MS
+
 function send(command) {
-  toTop(command)
+  if (command === 'BACK' || !isTyping()) toTop(command)
   scanLater() // time to look, after every press and every change
 }
 
@@ -101,24 +108,27 @@ function listenToSensor(mode) {
 // The keyboard works in every mode, so that a helper can always take over. A screen that wants a key for itself
 // catches it first (addEventListener with capture: true) and calls preventDefault().
 function listenToKeys() {
-  const typing = (event) => event.target.matches?.(':read-write, select')
+  const onField = ({ target }) => isField(target) && (typedAt = performance.now())
 
   function onKeyDown(event) {
+    onField(event)
     if (event.key === 'Tab') showRing(true)
     const command = KEYS[event.key]
     if (!command || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return
-    if (typing(event) && command !== 'BACK') return
+    if (isField(event.target) && command !== 'BACK') return
     event.preventDefault()
     showRing(true)
     if (command !== 'SELECT') send(command)
     else if (!event.repeat) send(scanning ? 'PRESS' : 'SELECT') // holding the key down selects only once
   }
   // Otherwise the space bar would click the focused button a second time.
-  const onKeyUp = (event) => event.key === ' ' && !typing(event) && event.preventDefault()
+  const onKeyUp = (event) => event.key === ' ' && !isField(event.target) && event.preventDefault()
 
+  addEventListener('focusin', onField)
   addEventListener('keydown', onKeyDown)
   addEventListener('keyup', onKeyUp)
   return () => {
+    removeEventListener('focusin', onField)
     removeEventListener('keydown', onKeyDown)
     removeEventListener('keyup', onKeyUp)
   }
