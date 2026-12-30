@@ -1,151 +1,161 @@
 import { EyeClosed, ScanFace, Webcam } from 'lucide-react'
 import { createStore } from '../store.js'
-import { createBlink, directionOf, follow, measure, steps, thresholds } from './calibration.js'
+import { createBlink, createMiddle, directionOf, isClosed, measure, steps, thresholds } from './calibration.js'
 
-export const centering = createStore(false)
-let timeout, running = false
-export function centerAgain() {
-  if (!running) return
-  centering.set(true)
-  clearTimeout(timeout)
-  timeout = setTimeout(() => centering.set(false), 6000)
-}
-export const guide = createStore(null)
-export const live = createStore(null)
-export const cameraError = createStore('')
+// Three ways to use the webcam: where somebody looks, how they turn the head, and blinking as the single switch.
+
+export const centering = createStore(false) // while it measures where the middle is. The screen shows a point to look at.
+export const guide = createStore(null) // what the guided calibration does, see Guide.jsx. null while it is closed.
+export const live = createStore(null) // what the camera sees now, for the calibration. null without a face.
+export const cameraError = createStore('') // why there is no picture, and what to do
+
+const LOST_MS = 500 // without a new picture
+const RETRY_MS = 5000
+const CENTER_SAMPLES = 24
+const CENTER_MS = 6000 // then it goes on with the middle it had
+const BLINK_MS = 500 // a blink is not the end of a direction that somebody holds
+const UNCALIBRATED = 0.12 // how far to look or turn
 
 const errors = {
-  NotAllowedError: 'Allow camera access in the browser, then try again.',
-  NotFoundError: 'No camera found. Connect a webcam and try again.',
-  NotReadableError: 'Camera unavailable. Close other camera apps and try again.',
+  NotAllowedError: 'Allow camera access in the browser, then reload Voxen.',
+  NotFoundError: 'No camera found. Connect a webcam.',
+  NotReadableError: 'The camera is not available. Close other apps that use it.',
 }
 
-function readFace(result, head) {
-  const scores = result.faceBlendshapes[0]?.categories
-  if (!scores) return null
-  const b = Object.fromEntries(scores.map(({ categoryName, score }) => [categoryName, score]))
-  const left = b.eyeBlinkLeft
-  const right = b.eyeBlinkRight
-  const matrix = result.facialTransformationMatrixes[0].data
-  // The webcam faces the person. Mirror horizontal motion so their right is screen right.
-  const x = head ? -matrix[8] : (b.eyeLookInLeft + b.eyeLookOutRight - b.eyeLookOutLeft - b.eyeLookInRight) / 2
-  const y = head ? -matrix[9] : (b.eyeLookDownLeft + b.eyeLookDownRight - b.eyeLookUpLeft - b.eyeLookUpRight) / 2
-  return { x, y, left, right, closed: Math.max(left, right) > 0.45 }
+let hasMiddle = false // while a camera runs that tells directions
+let givesUp
+export function centerAgain() {
+  if (!hasMiddle) return
+  centering.set(true)
+  clearTimeout(givesUp)
+  givesUp = setTimeout(() => centering.set(false), CENTER_MS)
 }
 
-function start(report, options, head = false) {
+// The camera faces the person: what is right for them is left in the picture. MediaPipe names the eyes as they do.
+const eyes = (is) => ({
+  x: (is.eyeLookInLeft + is.eyeLookOutRight - is.eyeLookOutLeft - is.eyeLookInRight) / 2,
+  y: (is.eyeLookDownLeft + is.eyeLookDownRight - is.eyeLookUpLeft - is.eyeLookUpRight) / 2,
+})
+const head = (_, pose) => ({ x: -pose[8], y: -pose[9] })
+
+function readFace({ faceBlendshapes: [shapes], facialTransformationMatrixes: [pose] }, read) {
+  if (!shapes) return null
+  const is = Object.fromEntries(shapes.categories.map(({ categoryName, score }) => [categoryName, score]))
+  return { ...read(is, pose.data), left: is.eyeBlinkLeft, right: is.eyeBlinkRight }
+}
+
+function start(read, report, options) {
   const blink = createBlink()
   const samples = []
+  const opened = [] // how to close everything that is open
   let stopped = false
-  let stream, face, frame, last, center, previous, limits
-  let since = performance.now()
-  let stale
+  let losing, retry, known, middle, limits, openAt
 
   function lost() {
-    clearTimeout(stale)
-    since = performance.now()
-    blink(null, performance.now())
+    clearTimeout(losing)
+    blink(null)
     samples.length = 0
     live.set(null)
     report('NONE')
   }
 
-  function process(point, now) {
+  function see(point, time) {
     if (!point) return lost()
-    clearTimeout(stale)
-    stale = setTimeout(lost, 500)
-    const pressed = blink(point, now)
-    const { points, middle, shift, selectBy } = options()
+    clearTimeout(losing)
+    losing = setTimeout(lost, LOST_MS)
+    const { points, lids, size, selectBy } = options()
+    const pressed = blink(point, time, lids)
+    const closed = read === eyes && isClosed(point, lids)
     if (!points) {
       live.set({ ...point, pressed })
-      return report(guide.get() ? 'NONE' : pressed ? 'BLINK' : point.closed ? 'CLOSED' : 'CENTER')
+      return report(guide.get() ? 'NONE' : pressed ? 'BLINK' : closed ? 'CLOSED' : 'CENTER')
     }
-    if (previous !== options()) {
-      if (previous?.points !== points) center = { ...points.CENTER }
-      previous = options()
-      limits = thresholds(points, 0.12)
-      for (const key of Object.keys(limits)) limits[key] *= 0.75 + middle * 5
+
+    if (known !== options()) {
+      if (known?.points !== points) middle = createMiddle(points.CENTER)
+      known = options()
+      limits = thresholds(points, UNCALIBRATED)
+      for (const direction in limits) limits[direction] *= size
     }
-    if (!centering.get()) samples.length = 0
     if (centering.get() && !guide.get()) {
-      if (!point.closed) samples.push(point)
-      if (samples.length < 24) return report('NONE')
-      center = measure(samples)
-      samples.length = 0
+      if (!closed) samples.push(point)
+      if (samples.length < CENTER_SAMPLES) return report('CENTER') // it sees the face, but cannot tell a direction yet
+      middle = createMiddle(measure(samples))
       centering.set(false)
     }
-    const offset = { x: point.x - center.x, y: point.y - center.y - shift / 5 }
-    const direction = point.closed ? 'NONE' : directionOf(offset, limits)
-    if (direction !== 'CENTER' || guide.get()) since = now
-    else if (last && now - since > 800) follow(center, point, now - last)
+    samples.length = 0
+    const offset = middle.offset(point)
+    const direction = closed ? 'NONE' : directionOf(offset, limits)
     live.set({ ...point, pressed, offset, limits, direction })
-    report(guide.get() ? 'NONE' : pressed && selectBy === 'BLINK' ? 'BLINK' : direction)
+    if (guide.get()) return report('NONE')
+    middle.follow(point, direction, time)
+    if (!closed) openAt = time
+    if (pressed && selectBy === 'BLINK') report('BLINK')
+    else if (!closed || time - openAt > BLINK_MS) report(direction)
   }
 
-  function stop() {
-    stopped = true
-    running = false
-    document.removeEventListener('visibilitychange', lost)
-    cleanupVideo?.()
-    stream?.getTracks().forEach((track) => track.stop())
-    face?.close()
-    face = null
-    clearTimeout(stale)
-    clearTimeout(timeout)
+  function close() {
+    while (opened.length) opened.pop()()
+    hasMiddle = false
     centering.set(false)
-    live.set(null)
-  }
-
-  function fail(error) {
-    if (stopped) return
-    cameraError.set(errors[error.name] ?? 'Camera failed. Check the webcam and reload Voxen.')
     lost()
-    stop()
   }
 
   async function open() {
     if (!navigator.mediaDevices) throw new DOMException('', 'NotFoundError')
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', frameRate: { ideal: 30 } } })
-    if (stopped) return stream.getTracks().forEach((track) => track.stop())
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', frameRate: { ideal: 30 } } })
+    const [track] = stream.getVideoTracks()
+    opened.push(() => track.stop())
+    if (stopped) return close()
+    track.onended = fail
     const video = Object.assign(document.createElement('video'), { srcObject: stream, muted: true, playsInline: true })
     await video.play()
-    const { loadFace } = await import('./face.js')
-    if (stopped) return
-    face = await loadFace()
-    if (stopped) return face.close()
-    running = true
-    if (!guide.get() && options().points && !options().trained) centerAgain()
-    const track = stream.getVideoTracks()[0]
-    track.onended = () => fail({ name: 'NotReadableError' })
-    track.onmute = () => !stopped && lost
-    document.addEventListener('visibilitychange', lost)
-    const look = (now) => {
+    const { loadFace } = await import('./face.js') // large, so only when somebody uses the webcam
+    const face = await loadFace()
+    opened.push(() => face.close())
+    if (stopped) return close()
+
+    let frame, last
+    function look(time) {
+      frame = video.requestVideoFrameCallback(look)
       try {
-        frame = video.requestVideoFrameCallback(look)
-        if (document.hidden || track.muted) return lost()
-        if (now - last > 250) lost()
-        process(readFace(face.detectForVideo(video, now), head), now)
-        last = now
+        if (time - last > LOST_MS) lost()
+        last = time
+        see(document.hidden || track.muted ? null : readFace(face.detectForVideo(video, time), read), time)
       } catch (error) {
         fail(error)
       }
     }
-    frame = video.requestVideoFrameCallback(look)
-    cleanupVideo = () => video.cancelVideoFrameCallback(frame)
+    opened.push(() => video.cancelVideoFrameCallback(frame))
+    look(performance.now())
+    cameraError.set('')
+    hasMiddle = !!options().points
+    if (!guide.get()) centerAgain()
   }
 
-  let cleanupVideo
-  cameraError.set('')
-  open().catch(fail)
+  // Somebody who controls Voxen with the camera cannot repair it. So it tries again until the camera is back.
+  function fail({ name }) {
+    if (stopped) return
+    close()
+    cameraError.set(errors[name] ?? 'The camera stopped. Check the webcam.')
+    if (name !== 'NotAllowedError') retry = setTimeout(connect, RETRY_MS)
+  }
+  const connect = () => open().catch(fail)
+
+  connect()
   return () => {
-    stop()
+    stopped = true
+    clearTimeout(retry)
+    close()
     cameraError.set('')
   }
 }
 
-const points = Object.fromEntries(steps.map((key) => [key, { x: 0, y: 0, dx: 0, dy: 0 }]))
-const defaults = { points, trained: false, middle: 0.05, shift: 0 }
-const camera = { start, detail: 'with the webcam', lost: 'The webcam does not see your face', camera: true }
-export const webcam = { ...camera, label: 'Eyes', icon: Webcam, defaults }
-export const webcamHead = { ...camera, label: 'Head', icon: ScanFace, defaults, start: (report, options) => start(report, options, true) }
-export const blink = { ...camera, label: 'Blink', icon: EyeClosed, scanning: true }
+const camera = { detail: 'with the webcam', lost: 'The webcam does not see your face', camera: true }
+const lids = { open: 0.1, shut: 0.75 }
+const points = Object.fromEntries(steps.map((step) => [step, { x: 0, y: 0, dx: 0, dy: 0, open: lids.open }]))
+const defaults = { points, lids, size: 1 }
+
+export const webcam = { ...camera, label: 'Eyes', icon: Webcam, defaults, start: (...how) => start(eyes, ...how) }
+export const webcamHead = { ...camera, label: 'Head', icon: ScanFace, defaults, start: (...how) => start(head, ...how) }
+export const blink = { ...camera, label: 'Blink', icon: EyeClosed, scanning: true, defaults: { lids }, start: (...how) => start(eyes, ...how) }

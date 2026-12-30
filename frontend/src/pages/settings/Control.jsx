@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleDot, Crosshair, RotateCcw, Undo2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleDot, RotateCcw, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { modes } from '../../input/sources.js'
-import { centerAgain } from '../../input/webcam.js'
+import { guide } from '../../input/webcam.js'
 import { change, defaults, settings, useSettings } from '../../settings.js'
 import { choice, onOff, percent, seconds, stepper } from './cards.js'
 import { SettingsScreen } from './SettingsScreen.jsx'
@@ -18,21 +18,15 @@ const directions = [
 // For every sensor: how its directions select and move.
 function engineCards(name, values) {
   const card = (id) => ({ id, value: values[id], set: (value) => change({ [name]: { ...settings.get()[name], [id]: value } }) })
+  // Without a blink that is recognized nobody could select any more, so the guide checks that first and then saves it.
+  const selectBy = (value) => (value === 'BLINK' ? guide.set('BLINK') : card('selectBy').set(value))
   return [
-    choice({ ...card('selectBy'), title: 'Select with', hint: values.selectBy === 'BLINK' ? 'Close both eyes for half a second, then open.' : 'Hold this direction to select. A short movement only moves.', options: values.points ? [...directions, { value: 'BLINK', label: 'Blink' }] : directions }),
+    choice({ ...card('selectBy'), set: selectBy, title: 'Select with', hint: values.selectBy === 'BLINK' ? 'Close both eyes for half a second, then open.' : 'Hold this direction to select. A short movement only moves.', options: values.points ? [...directions, { value: 'BLINK', label: 'Blink' }] : directions }),
     values.selectBy !== 'BLINK' && stepper({ ...card('holdMs'), title: 'Hold time', hint: 'How long to hold it until it selects', show: seconds, less: 'Shorter', more: 'Longer' }),
     stepper({ ...card('steadyMs'), title: 'Reaction time', hint: 'Longer ignores small twitches', show: seconds, less: 'Shorter', more: 'Longer' }),
     onOff({ ...card('repeat'), title: 'Keep moving', hint: 'Moves on while a direction is held' }),
     values.repeat && stepper({ ...card('repeatMs'), title: 'Time between moves', show: seconds, less: 'Shorter', more: 'Longer' }),
-  ]
-}
-
-function webcamCards(mode, { middle, shift }) {
-  const set = (id) => (value) => change({ [mode]: { ...settings.get()[mode], [id]: value } })
-  return [
-    stepper({ id: 'middle', title: 'Size of the middle', hint: 'Larger is calmer, smaller needs less movement', value: middle, set: set('middle') }),
-    stepper({ id: 'shift', title: 'Up and down', hint: 'If it goes up by itself choose less, if down more', value: shift, set: set('shift') }),
-    { id: 'center', title: 'Middle', hint: 'After you have moved', buttons: [{ id: 'center again', label: 'Set the middle again', icon: Crosshair, run: centerAgain }] },
+    values.size && stepper({ ...card('size'), title: 'Movement needed', hint: 'Less for small movements, more if it moves by itself', show: percent }),
   ]
 }
 
@@ -59,12 +53,8 @@ function useReset(mode, [tilt, saveTilt]) {
 
   function reset() {
     setBefore({ values: pick(settings.get()), tilt })
-    const standard = pick(defaults)
-    if (standard[mode]?.points) {
-      const { points, trained } = settings.get()[mode]
-      standard[mode] = { ...standard[mode], points, trained }
-    }
-    change(standard)
+    const { points, lids } = settings.get()[mode] ?? {}
+    change({ ...pick(defaults), ...(lids && { [mode]: { ...defaults[mode], points, lids } }) }) // the calibration stays
     if (tilt) saveTilt(standardTilt)
   }
   function undo() {
@@ -88,7 +78,6 @@ export function Control({ tabs }) {
   const cards = [
     choice({ id: 'mode', title: 'Input', hint: 'Webcam video stays on this computer.', options, value: mode, set: setMode }),
     ...(now[mode] && !modes[mode].scanning ? engineCards(mode, now[mode]) : []),
-    ...(now[mode]?.points ? webcamCards(mode, now[mode]) : []),
     ...headCards(head),
     modes[mode].scanning && stepper({ ...card('scanMs'), title: 'Scan speed', hint: 'How long each row and each tile is lit', show: seconds, less: 'Faster', more: 'Slower' }),
     mode !== 'switch' && onOff({ ...card('rest'), title: 'Resting pointer', hint: 'Resting the mouse on a tile selects it' }),

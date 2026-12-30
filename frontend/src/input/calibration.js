@@ -1,32 +1,42 @@
+// The numbers behind the webcam control. A point is { x, y }: x grows to the person's right and y downwards, like on the
+// screen in front of them. Its left and right say how far the eyelids are closed, from 0 to 1.
+
 export const steps = ['CENTER', 'LEFT', 'RIGHT', 'UP', 'DOWN']
-const axes = { LEFT: 'x', RIGHT: 'x', UP: 'y', DOWN: 'y' }
-const sign = { LEFT: -1, RIGHT: 1, UP: -1, DOWN: 1 }
+export const names = { CENTER: 'Middle', LEFT: 'Left', RIGHT: 'Right', UP: 'Up', DOWN: 'Down', BLINK: 'Blink' }
+const axes = { LEFT: ['x', -1], RIGHT: ['x', 1], UP: ['y', -1], DOWN: ['y', 1] }
 
 export function median(values) {
-  values.sort((a, b) => a - b)
-  const half = Math.floor(values.length / 2)
-  return (values[half] + values[values.length - 1 - half]) / 2
+  const sorted = values.toSorted((a, b) => a - b)
+  const half = Math.floor(sorted.length / 2)
+  return (sorted[half] + sorted[sorted.length - 1 - half]) / 2
 }
 
-// Store only the typical point and its jitter. A few stray frames cannot move either much.
+// One step of the calibration: the typical point, how much it trembles, and how far the lids are closed if the eyes are
+// open or shut. A few pictures that went wrong cannot move these much.
 export function measure(samples) {
-  const valid = samples.filter((point) => point && !point.closed)
-  if (valid.length < 6) return null
-  const x = median(valid.map((p) => p.x))
-  const y = median(valid.map((p) => p.y))
-  return { x, y, dx: median(valid.map((p) => Math.abs(p.x - x))), dy: median(valid.map((p) => Math.abs(p.y - y))) }
+  if (samples.length < 6) return null
+  const middle = (value) => median(samples.map(value))
+  const x = middle((point) => point.x)
+  const y = middle((point) => point.y)
+  return {
+    x,
+    y,
+    dx: middle((point) => Math.abs(point.x - x)),
+    dy: middle((point) => Math.abs(point.y - y)),
+    open: middle(({ left, right }) => Math.max(left, right)),
+    shut: middle(({ left, right }) => Math.min(left, right)),
+  }
 }
 
+// points has what was measured for every step, the directions as the distance from the middle.
+// How far a movement has to go is half of what this person did in the calibration, so that a weak "up" counts as much as
+// a strong "left". Directions that were not clear get the fallback.
 export function thresholds(points, fallback) {
-  const limits = {}
-  for (const [direction, axis] of Object.entries(axes)) {
-    const point = points[direction]
-    const center = points.CENTER
-    const distance = sign[direction] * (point[axis] - center[axis])
-    const noise = Math.max(point['d' + axis], center['d' + axis])
-    limits[direction] = distance > Math.max(0.005, 4 * noise) ? distance / 2 : fallback
-  }
-  return limits
+  return Object.fromEntries(Object.entries(axes).map(([direction, [axis, sign]]) => {
+    const distance = sign * points[direction][axis]
+    const trembling = Math.max(points[direction]['d' + axis], points.CENTER['d' + axis])
+    return [direction, distance > Math.max(0.005, 4 * trembling) ? distance / 2 : fallback]
+  }))
 }
 
 export function directionOf({ x, y }, limits) {
@@ -38,47 +48,68 @@ export function directionOf({ x, y }, limits) {
   return h >= v ? horizontal : vertical
 }
 
-export function unclear(points) {
-  const limits = thresholds(points, Infinity)
-  return steps.slice(1).filter((key) => {
-    const x = points[key].x - points.CENTER.x
-    const y = points[key].y - points.CENTER.y
-    return directionOf({ x, y }, limits) !== key
-  })
+// Whether a step would be recognized after this calibration.
+export function isClear(step, points, lids) {
+  if (step === 'CENTER') return true
+  if (step === 'BLINK') return lids.shut - lids.open > 0.15
+  return directionOf(points[step], thresholds(points, Infinity)) === step
 }
+export const isCalibrated = (points) => steps.every((step) => isClear(step, points))
 
-export function follow(center, point, ms) {
-  const weight = 1 - Math.exp(-Math.min(ms, 200) / 15000)
-  center.x += (point.x - center.x) * weight
-  center.y += (point.y - center.y) * weight
-}
+// Where the middle is. It follows slowly while the person rests there. A direction that is held for very long is none:
+// the person or the camera has moved. Then the middle follows as well, so that nobody is stuck until help comes.
+const RESTING_MS = 800
+const HELD_MS = 6000
+const FOLLOWING_MS = 15000
 
-// Require open eyes on both sides. A lost face, a stalled camera or a wink breaks the sequence.
-export function createBlink() {
-  let open = false
-  let start, last
-  return (eyes, now) => {
-    if (!eyes || now - last > 200) {
-      open = false
-      start = undefined
-    }
-    last = now
-    if (!eyes) return false
-    const { left, right } = eyes
-    if (left > 0.55 && right > 0.55) {
-      if (open) start ??= now
-      return false
-    }
-    if (left > 0.35 || right > 0.35) {
-      if (Math.min(left, right) < 0.2) {
-        open = false
-        start = undefined
+export function createMiddle({ x, y }) {
+  let held, since, last
+  return {
+    offset: (point) => ({ x: point.x - x, y: point.y - y }),
+    follow(point, direction, time) {
+      if (direction !== held) {
+        held = direction
+        since = time
+      } else if (time - since > (direction === 'CENTER' ? RESTING_MS : HELD_MS)) {
+        const part = 1 - Math.exp((last - time) / FOLLOWING_MS)
+        x += (point.x - x) * part
+        y += (point.y - y) * part
       }
+      last = time
+    },
+  }
+}
+
+// lids says how far the eyelids of this person are closed when the eyes are open, and when they are shut. Glasses,
+// drooping lids and the place of the camera change that a lot.
+const level = ({ open, shut }, part) => open + (shut - open) * part
+export const isClosed = ({ left, right }, lids) => Math.max(left, right) > level(lids, 0.5)
+
+// A blink on purpose: both eyes closed for 0.3 to 1.5 seconds. True once, when they open again. Shorter is a normal
+// blink, longer is a rest. A wink, a lost face (null) or a missing picture is none.
+export function createBlink() {
+  let wasOpen = false
+  let shutAt, last
+  function forget() {
+    wasOpen = false
+    shutAt = undefined
+  }
+  return (eyes, time, lids) => {
+    if (!eyes || time - last > 200) forget()
+    last = time
+    if (!eyes) return false
+    const least = Math.min(eyes.left, eyes.right)
+    if (least > level(lids, 0.7)) {
+      if (wasOpen) shutAt ??= time
       return false
     }
-    const duration = now - start
-    open = true
-    start = undefined
+    if (Math.max(eyes.left, eyes.right) > level(lids, 0.35)) {
+      if (least < level(lids, 0.15)) forget()
+      return false
+    }
+    const duration = time - shutAt
+    wasOpen = true
+    shutAt = undefined
     return duration >= 300 && duration <= 1500
   }
 }

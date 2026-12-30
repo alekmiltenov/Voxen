@@ -1,131 +1,194 @@
-import { useEffect, useState } from 'react'
-import { measure, steps, unclear } from '../../input/calibration.js'
-import { cameraError, centering, guide, live } from '../../input/webcam.js'
+import { useEffect, useRef, useState } from 'react'
+import { Rows } from '../../components/Tile.jsx'
+import { isCalibrated, isClear, measure, names, steps } from '../../input/calibration.js'
+import { modes } from '../../input/sources.js'
+import { cameraError, centerAgain, centering, guide, live } from '../../input/webcam.js'
 import { useGridNav } from '../../navigation/useGridNav.js'
 import { change, settings, useSettings } from '../../settings.js'
 import { useStore } from '../../store.js'
 import { speak } from '../../talk/speak.js'
-import { Rows } from '../../components/Tile.jsx'
 
-const arrows = { LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓', CENTER: '●' }
+// The guided calibration. It runs on time and speaks, because the person cannot control anything yet, and cannot read
+// while looking to the side. guide in webcam.js opens it with 'all', 'practice', or the only step to do.
+
+const texts = {
+  webcam: { CENTER: 'Look at the middle', LEFT: 'Look left', RIGHT: 'Look right', UP: 'Look up', DOWN: 'Look down', BLINK: 'Close your eyes' },
+  webcamHead: { CENTER: 'Face the screen', LEFT: 'Turn your head left', RIGHT: 'Turn your head right', UP: 'Lift your head', DOWN: 'Lower your head', BLINK: 'Close your eyes' },
+  blink: { CENTER: 'Keep your eyes open', BLINK: 'Close your eyes' },
+}
+const arrows = { CENTER: '●', LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓' }
+
+const FACE_MS = 15000
+const GET_THERE_MS = 2500
+const RECORD_MS = 1500
+const TRY_MS = 8000
+const HIT_MS = 250
+const BLINKS = 3
+const BLINKS_MS = 25000
+const RETRY_MS = 15000
+
 const close = () => guide.set(null)
 
-function save(points) {
-  const { mode, [mode]: values } = settings.get()
-  change({ [mode]: { ...values, points, trained: true, middle: 0.05, shift: 0 } })
-}
-
-export function Guide({ start }) {
-  const { mode, previousMode, [mode]: values } = useSettings()
-  const error = useStore(cameraError)
-  const [waiting, setWaiting] = useState(!live.get())
-  const [points, setPoints] = useState(values.points)
-  const [queue, setQueue] = useState(start === 'practice' ? steps.slice(1) : start === 'all' ? steps : [start])
-  const [practice, setPractice] = useState(start === 'practice')
-  const [failed, setFailed] = useState('')
-  const [count, setCount] = useState(0)
-  const [matched, setMatched] = useState(false)
-  const key = queue[0]
-  const blinking = mode === 'blink'
-  const action = mode === 'webcamHead' ? 'Turn your head' : 'Look'
-  const instruction = blinking ? 'Blink slowly three times' : key && `${action} ${key === 'CENTER' ? 'straight ahead' : key.toLowerCase()}`
-  const message = error || failed || (waiting ? 'Face the camera' : !key ? 'Practice complete' : instruction)
-  const retry = () => {
-    setFailed('')
-    setCount(0)
-    if (practice && settings.get()[mode].trained) {
-      setQueue([key])
-      setPractice(false)
-    }
-  }
-  const useSwitch = () => {
-    close()
-    const old = previousMode || mode
-    change({ mode: 'switch', previousMode: old === 'switch' ? '' : old })
-  }
-  const rows = [[
-    { id: 'close', label: key ? 'Stop' : 'Done', run: close },
-    failed && { id: 'retry', label: 'Try again', run: retry },
-    failed && { id: 'switch', label: 'One switch', run: useSwitch },
-  ].filter(Boolean)]
-  const nav = useGridNav(rows, { onBack: close })
-
-  useEffect(() => {
-    centering.set(false)
-    speak(message, () => {})
-    if (!key || failed || error) {
-      const timer = setTimeout(close, key ? 15000 : 1800)
-      return () => clearTimeout(timer)
-    }
-    if (waiting) {
-      const ready = () => live.get() && setWaiting(false)
-      const unsubscribe = live.subscribe(ready)
-      const timer = setTimeout(close, 15000)
-      return () => {
+// wait() ends when look(point, time) answers something, or after ms. Only one at a time: after stop() it never ends,
+// and neither does what comes after it.
+function createWait() {
+  let stop = () => {}
+  let finish
+  const wait = (ms, look = () => {}) =>
+    new Promise((resolve) => {
+      finish = (answer) => {
+        stop()
+        resolve(answer)
+      }
+      const unsubscribe = live.subscribe(() => {
+        const answer = look(live.get(), performance.now())
+        if (answer) finish(answer)
+      })
+      const timer = setTimeout(finish, ms)
+      stop = () => {
         unsubscribe()
         clearTimeout(timer)
       }
-    }
-    const samples = []
-    let hits = 0
-    let since
-    const begin = performance.now()
-    const unsubscribe = live.subscribe(() => {
-      const point = live.get()
-      const now = performance.now()
-      if (blinking) {
-        if (point?.pressed) {
-          setCount(++hits)
-          if (hits === 3) setQueue([])
-        }
-      } else if (practice) {
-        if (point?.direction !== key) since = undefined
-        else since ??= now
-        if (now - since >= 250) {
-          clearTimeout(timer)
-          setMatched(true)
-        }
-      } else if (now - begin >= 1200 && now - begin <= 3200) samples.push(point)
     })
-    const timer = setTimeout(() => {
-      if (practice || blinking) return setFailed(blinking ? 'Try closing both eyes for half a second.' : `Could not recognise ${key.toLowerCase()}.`)
+  return Object.assign(wait, { finish: (answer) => finish(answer), stop: () => stop() })
+}
+
+// Records how every step looks for this person, saves that, and lets them try each one. Returns whether all of it was
+// recognized.
+async function run(start, show, wait) {
+  const { mode, [mode]: before } = settings.get()
+  const save = (part) => change({ [mode]: { ...settings.get()[mode], ...part } })
+  const text = texts[mode]
+  const needsBlink = mode === 'blink' || before.selectBy === 'BLINK' || start === 'BLINK'
+  const all = [...(before.points ? steps.slice(1) : []), ...(needsBlink ? ['BLINK'] : [])]
+  const chosen = all.includes(start) ? [start] : all
+  const points = { ...before.points }
+  let { shut } = before.lids
+  let toRecord = start === 'practice' ? [] : ['CENTER', ...chosen]
+  const toTry = before.points ? ['CENTER', ...chosen] : chosen
+
+  // This and practise() return what went wrong. The next round then starts there.
+  async function record() {
+    for (const [i, step] of toRecord.entries()) {
+      show({ title: `Calibration · ${i + 1} of ${toRecord.length}`, message: text[step], mark: '●', at: step })
+      const samples = []
+      const from = performance.now() + GET_THERE_MS
+      await wait(GET_THERE_MS + RECORD_MS, (point, time) => {
+        if (point && time > from) samples.push(point)
+      })
       const point = measure(samples)
-      if (!point || !live.get()) return setFailed('Too few clear frames. Face the camera and try again.')
-      const next = { ...points, [key]: point }
-      setPoints(next)
-      if (queue.length > 1) return setQueue(queue.slice(1))
-      const missing = unclear(next)
-      if (missing.length) {
-        setQueue([missing[0]])
-        return setFailed(`Cannot tell ${missing[0].toLowerCase()} apart. Repeat that step.`)
-      }
-      save(next)
-      setPractice(true)
-      setQueue(steps.includes(start) && start !== 'CENTER' ? [start] : steps.slice(1))
-    }, blinking ? 20000 : practice ? 8000 : 3200)
-    return () => {
-      clearTimeout(timer)
-      unsubscribe()
+      if (!point) return 'The camera did not see your face.'
+      if (step === 'BLINK') {
+        shut = point.shut
+        show({ title: 'Calibration', message: 'Open your eyes' })
+        await wait(GET_THERE_MS)
+      } else if (step === 'CENTER') points.CENTER = point
+      else points[step] = { ...point, x: point.x - points.CENTER.x, y: point.y - points.CENTER.y }
     }
-  }, [blinking, error, failed, key, message, points, practice, queue, start, waiting])
+    if (!toRecord.length) return
+
+    // Looking down lowers the lids, and that is still open.
+    const open = Math.max(...Object.values(points).map((point) => point.open))
+    const lids = { open, shut: needsBlink ? shut : Math.max(0.75, open + 0.3) }
+    const failed = [...toRecord, ...(needsBlink ? ['BLINK'] : [])].filter((step) => !isClear(step, points, lids))
+    if (failed.length) return again(failed)
+    save(before.points ? { points, lids } : { lids })
+    toRecord = []
+  }
+
+  async function practise() {
+    while (toTry.length) {
+      const [step] = toTry
+      const goal = { title: 'Practice', message: step === 'BLINK' ? 'Blink slowly, three times' : text[step] }
+      let blinks = 0
+      let since
+      const mark = (sign) => show({ ...goal, mark: sign })
+      mark(arrows[step] ?? blinks)
+      const isHit =
+        step === 'BLINK'
+          ? await wait(BLINKS_MS, (point) => {
+              if (point?.pressed) mark(++blinks)
+              return blinks === BLINKS
+            })
+          : await wait(TRY_MS, (point, time) => {
+              since = point?.direction === step ? (since ?? time) : undefined
+              return time - since >= HIT_MS
+            })
+      if (!isHit) return again([step])
+      mark('✓')
+      await wait(850)
+      toTry.shift()
+    }
+  }
+
+  function again(failed) {
+    toRecord = [...new Set(['CENTER', ...failed])]
+    return `“${names[failed[0]]}” was not recognized.`
+  }
+
+  show({ title: 'Webcam', message: 'Face the camera' })
+  if (!live.get() && !(await wait(FACE_MS, (point) => point))) return false
+  for (;;) {
+    const problem = (await record()) ?? (await practise())
+    if (!problem) break
+    show({ title: 'Calibration', message: problem, isProblem: true })
+    if (!(await wait(RETRY_MS))) return false // nobody chose "Try again"
+  }
+  if (start === 'BLINK') save({ selectBy: 'BLINK' })
+  show({ title: 'Practice', message: 'Everything was recognized' })
+  await wait(1800)
+  return true
+}
+
+export function Guide({ start }) {
+  const { mode } = useSettings()
+  const error = useStore(cameraError)
+  const [{ title, message, mark, at, isProblem }, show] = useState({})
+  const waiting = useRef(null)
+  const text = error || message
+  const other = mode === 'blink' ? 'switch' : 'blink'
 
   useEffect(() => {
-    if (!matched) return
-    const timer = setTimeout(() => {
-      setMatched(false)
-      setQueue((rest) => rest.slice(1))
-    }, 850)
-    return () => clearTimeout(timer)
-  }, [matched])
+    const { mode, [mode]: before } = settings.get()
+    const wait = (waiting.current = createWait())
+    let isDone = false
+    centering.set(false)
+    run(start, show, wait).then((answer) => {
+      isDone = answer
+      close()
+    })
+    return () => {
+      wait.stop()
+      if (isDone) return
+      // What worked before works again. Who had nothing yet keeps what was recorded.
+      if (!before.points || isCalibrated(before.points)) change({ [mode]: before })
+      centerAgain()
+    }
+  }, [start])
+
+  useEffect(() => {
+    if (text) speak(text, () => {})
+  }, [text])
+
+  function useOther() {
+    close()
+    const { mode, previousMode } = settings.get()
+    const old = previousMode || mode
+    change({ mode: other, previousMode: old === other ? '' : old })
+  }
+  const rows = [[
+    { id: 'close', label: 'Stop', run: close },
+    isProblem && { id: 'again', label: 'Try again', run: () => waiting.current.finish(true) },
+    isProblem && { id: 'other', label: `${modes[other].label} instead`, run: useOther },
+  ].filter(Boolean)]
+  const nav = useGridNav(rows, { onBack: close })
 
   return (
     <div className="large-text guide" role="dialog" aria-modal="true" data-direct>
-      <p>{blinking ? `${count} of 3` : practice ? 'Practice' : 'Calibration'}</p>
+      <p>{title}</p>
       <div className="guide-field">
-        <h2 role="status">{message}</h2>
-        {!waiting && !failed && !error && key && <strong data-point={practice || blinking ? 'CENTER' : key}>
-          {matched ? '✓' : blinking ? count : practice ? arrows[key] : '●'}
-        </strong>}
+        <h2 role="status">{text}</h2>
+        {!error && mark !== undefined && <strong data-point={at}>{mark}</strong>}
       </div>
       <Rows rows={rows} nav={nav} />
     </div>
