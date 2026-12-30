@@ -35,7 +35,8 @@ export function Legacy({ children }) {
 
   useLayoutEffect(() => {
     const cleanups = rows.flat().map(({ id: button }) => {
-      const { ref, 'data-here': here } = nav.tile(button)
+      const { ref, onFocus, 'data-here': here } = nav.tile(button)
+      button.onfocus = onFocus
       if (here) button.dataset.here = here
       else delete button.dataset.here
       return ref(button)

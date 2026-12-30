@@ -15,11 +15,12 @@ test('damaged or old settings become usable ones', () => {
   assert.deepEqual(clean({ list: { 0: 'a' } }, { list: ['b'] }), { list: ['b'] })
 })
 
-test('an input that was never confirmed does not survive a reload', () => {
-  const { mode, previousMode } = restore({ mode: 'head', previousMode: 'switch' })
-  assert.deepEqual([mode, previousMode], ['switch', ''])
+test('a change that was never confirmed does not survive a reload', () => {
+  const before = JSON.stringify({ mode: 'switch', scanMs: 2000 })
+  const { mode, scanMs, before: rest } = restore({ mode: 'head', scanMs: 1200, before })
+  assert.deepEqual([mode, scanMs, rest], ['switch', 2000, ''])
   assert.equal(restore({ mode: 'head' }).mode, 'head')
-  assert.equal(restore({ mode: 'head', previousMode: 'nonsense' }).mode, 'head')
+  assert.equal(restore({ mode: 'head', before: 'nonsense' }).mode, 'head')
 })
 
 test('a saved store works with a full, blocked or damaged storage', () => {

@@ -6,7 +6,7 @@ const engine = { steadyMs: 150, selectBy: 'RIGHT', holdMs: 1000, repeat: false, 
 
 export const defaults = {
   mode: 'touch', // touch, switch, or the name of a sensor
-  previousMode: '', // the input before this one, until the new one is confirmed
+  before: '', // the settings before a change that could lock somebody out, as text, until it is confirmed
   scanMs: 1200, // single switch: how long a row or an item is lit
   rest: false, // resting the mouse pointer on a tile selects it
   restMs: 1500,
@@ -32,7 +32,6 @@ export const limits = {
 
 const allowed = {
   mode: Object.keys(modes),
-  previousMode: ['', ...Object.keys(modes)],
   selectBy: ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER'],
 }
 
@@ -48,12 +47,23 @@ export function clean(saved, standard = defaults, key) {
   return Math.min(Math.max(saved, smallest), largest)
 }
 
-// Was the app closed before the new input was confirmed? Then the previous one comes back.
+// Was the app closed before the change was confirmed? Then the settings before it come back.
 export function restore(saved) {
-  const { previousMode, ...now } = clean(saved)
-  return { ...now, mode: previousMode || now.mode, previousMode: '' }
+  const now = clean(saved)
+  try {
+    return { ...clean(JSON.parse(now.before)), before: '' }
+  } catch {
+    return { ...now, before: '' }
+  }
 }
 
 export const settings = createSavedStore('voxen', restore)
 export const useSettings = () => useStore(settings)
 export const change = (part) => settings.set({ ...settings.get(), ...part })
+
+// For a change that could lock somebody out, see KeepMode.jsx.
+export function tryOut(part) {
+  const before = JSON.stringify(settings.get())
+  if (JSON.stringify({ ...settings.get(), ...part }) !== before) change({ ...part, before })
+}
+export const goBack = () => settings.set(restore(settings.get()))
