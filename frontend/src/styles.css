@@ -346,6 +346,8 @@ button[aria-pressed='true'] {
 
 .large-text .rows { flex: none; }
 
+.large-text .tile:has(.tile-detail) { min-height: 9rem; } /* room for the countdown, also on a phone */
+
 .alarm {
   --message: 9rem;
   --label: 2.5rem;

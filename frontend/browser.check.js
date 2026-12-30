@@ -263,6 +263,23 @@ describe('the alarm', { concurrency: true }, () => {
   })
 })
 
+test('what appears by itself is not closed by a direction that was held before', async () => {
+  const page = await open('speak', { mode: 'head' })
+  let tilt
+  await page.context().routeWebSocket(/ws\/head/, (socket) => (tilt = (command) => socket.send(JSON.stringify({ command }))))
+  await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
+  await page.reload()
+  await page.clock.runFor(20000) // finds the server
+  await page.evaluate(() => (speechSynthesis.getVoices = () => []))
+  for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
+  await page.clock.runFor(1500) // half a second later the sentence is shown, because no voice has come
+  for (let i = 0; i < 25; i++) {
+    tilt('RIGHT')
+    await page.clock.runFor(100)
+  }
+  assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /no voice[^]*I need/)
+})
+
 test('a sentence that the browser refuses to say is shown large', async () => {
   const page = await open('speak')
   // Chrome does so inside speak() until the first click or key, which somebody who looks or tilts never makes.
@@ -315,6 +332,14 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
       assert.equal(await input(page), 'Settings. Input: One switch')
     })
   }
+
+  test('a finger on "No, go back" goes back, also when the switch is tried instead of the head', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).tap()
+    await page.getByRole('button', { name: 'No, go back' }).tap()
+    await page.locator('.large-text').waitFor({ state: 'detached', timeout: 2000 })
+    assert.equal(await input(page), 'Settings. Input: Head tilt')
+  })
 
   test('one that works can be kept', async () => {
     const page = await open('settings/control')

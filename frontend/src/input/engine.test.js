@@ -4,13 +4,15 @@ import { createEngine } from './engine.js'
 
 const settings = { steadyMs: 100, selectBy: 'RIGHT', holdMs: 1000, repeat: false, repeatMs: 500 }
 
-// Plays "LEFT 300" as LEFT for 300 ms, one sample every 20 ms, and returns the commands with their times.
+// Plays "LEFT 300" as LEFT for 300 ms, one sample every 20 ms, and returns the commands with their times. NEW means that
+// another screen has opened.
 function play(options, ...parts) {
   const engine = createEngine(() => ({ ...settings, ...options }))
   const commands = []
   let time = 0
   for (const part of parts) {
     const [direction, ms] = part.split(' ')
+    if (direction === 'NEW') engine.forget()
     for (const end = time + Number(ms); time < end; time += 20) {
       const { command } = engine(direction, time)
       if (command) commands.push(`${command} ${time}`)
@@ -100,4 +102,9 @@ test('changing a setting while the direction is held is not a new movement', () 
     if (command === 'SELECT') holdMs -= 200 // selected "Hold time: shorter"
   }
   assert.deepEqual(commands, ['SELECT 1100'])
+})
+
+test('what was held when another screen opened has to be released first', () => {
+  assert.deepEqual(play({}, 'RIGHT 600', 'NEW', 'RIGHT 3000', 'CENTER 200', 'RIGHT 1200'), ['SELECT 4900'])
+  assert.deepEqual(play({ selectBy: 'CENTER' }, 'LEFT 300', 'CENTER 500', 'NEW', 'CENTER 3000', 'LEFT 300', 'CENTER 1200'), ['LEFT 100', 'LEFT 3900', 'SELECT 5200'])
 })

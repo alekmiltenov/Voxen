@@ -19,6 +19,9 @@ function createMovement() {
   }
 }
 
+let byHand = false // a helper uses the settings with a finger. Kept while another input is tried
+let tapped = false // the last button was chosen with a finger, not by a sensor or a key
+
 // Many switches act as a mouse button, or are a touch anywhere on the screen, so every click is a press. Only controls
 // marked data-direct can be clicked, so that a helper can always get to the settings. But a mouse that has not moved
 // since the screen opened is a switch there too, and a tap unless the settings were opened with a finger: nobody can
@@ -27,7 +30,9 @@ export function listenToSwitch(press) {
   const hasMoved = createMovement()
   let movedOn // the screen where the mouse was moved last
   let isPress = false
-  let byHand = JSON.parse(settings.get().before || '{}').mode === 'touch' // a helper uses the settings with a finger
+  // While the switch is tried after another input, a finger means the button it touches: "No, go back" is never a press.
+  const isTried = () => !!settings.get().before && JSON.parse(settings.get().before).mode !== 'switch'
+  if (isTried()) byHand = tapped
 
   // A press has had its effect. What the browser makes of it afterwards must not have another one.
   const swallow = (event) => {
@@ -40,7 +45,7 @@ export function listenToSwitch(press) {
     pointerdown: (event) => {
       const direct = event.target.closest('button, input, textarea, select, label')?.closest('[data-direct]')
       byHand = !!direct?.closest('.header') || (byHand && location.hash.startsWith('#/settings'))
-      isPress = !direct || (event.pointerType === 'mouse' ? movedOn !== location.href : !byHand)
+      isPress = !direct || (event.pointerType === 'mouse' ? movedOn !== location.href : !byHand && !isTried())
       if (isPress && event.isPrimary) press()
     },
     mousedown: swallow,
@@ -56,6 +61,7 @@ export function watchPointer(showProgress, showRing, onUse) {
   let place = [0, 0] // of the pointer
   let done = null // where it was selected last
   let frame
+  let isFinger = false
 
   // The pointer has to leave this place first, and also the tile that has come up there since then.
   function isStillThere([x, y], next) {
@@ -106,8 +112,10 @@ export function watchPointer(showProgress, showRing, onUse) {
       rest(performance.now(), 0)
     },
     // Whoever clicks or touches does not need the ring.
+    click: (event) => (tapped = isFinger && event.isTrusted),
     pointerdown: (event) => {
-      if (event.pointerType !== 'mouse') noticeUse(event) // a mouse button that is pressed without moving can be a switch
+      isFinger = event.pointerType !== 'mouse'
+      if (isFinger) noticeUse(event) // a mouse button that is pressed without moving can be a switch
       leave()
       if (settings.get().mode === 'touch') showRing(false)
     },
