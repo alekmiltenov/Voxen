@@ -1,5 +1,6 @@
 """Run with python start.py from any directory."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -55,8 +56,8 @@ def prepare():
 def answers():
     try:
         with LOCAL.open(URL + "/api/health", timeout=0.5) as response:
-            return response.status == 200
-    except OSError:
+            return "suggestions" in json.load(response)
+    except (OSError, ValueError):  # nobody, or another program
         return False
 
 
