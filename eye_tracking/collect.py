@@ -99,6 +99,12 @@ def enlarge(bgr: np.ndarray) -> np.ndarray:
     return cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
 
 
+def write(picture: np.ndarray, text: str, place: tuple[int, int], size: float, color: tuple[int, int, int]) -> None:
+    """With a dark edge, because the picture can be as bright as the text."""
+    cv2.putText(picture, text, place, cv2.FONT_HERSHEY_SIMPLEX, size, (0, 0, 0), 5)
+    cv2.putText(picture, text, place, cv2.FONT_HERSHEY_SIMPLEX, size, color, 2)
+
+
 def draw(bgr: np.ndarray, cnt: dict[int, int], banner: str, banner_ts: float) -> np.ndarray:
     out = enlarge(bgr)
     h, w = out.shape[:2]
@@ -106,14 +112,13 @@ def draw(bgr: np.ndarray, cnt: dict[int, int], banner: str, banner_ts: float) ->
 
     for label, name in LABELS.items():
         c = cnt.get(label, 0)
-        color = (0, 210, 80) if c >= TARGET else (200, 200, 200)
-        x = 8 + (label - 1) * step
-        cv2.putText(out, f"[{label}]{name[:1]}:{c}", (x, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.42, color, 1)
+        color = (0, 210, 80) if c >= TARGET else (255, 255, 255)
+        write(out, f"{label} {name.title()} {c}", (12 + (label - 1) * step, h - 16), 0.55, color)
 
     if banner and (time.time() - banner_ts) < 1.5:
-        cv2.putText(out, banner, (12, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 210, 80), 2)
+        write(out, banner, (12, 40), 1, (0, 210, 80))
 
-    cv2.putText(out, "1-5: save   d: undo   q: quit", (8, h - 32), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (140, 140, 140), 1)
+    write(out, "1-5: save   d: undo   q: quit", (12, h - 48), 0.55, (255, 255, 255))
     return out
 
 

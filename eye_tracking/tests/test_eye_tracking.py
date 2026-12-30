@@ -114,7 +114,7 @@ def test_load_frames_splits_blocks_on_pause_and_label_change(tmp_path):
 def test_without_pictures_the_shipped_model_is_not_trained_again(tmp_path, monkeypatch):
     monkeypatch.setattr(train, "USER_DB", tmp_path / "gaze.db")
     collect.init_db(train.USER_DB).close()
-    with pytest.raises(ValueError, match="no pictures in .*gaze.db"):
+    with pytest.raises(SystemExit, match="no pictures in .*gaze.db"):
         train.load_all_data()
 
 
@@ -166,7 +166,7 @@ def test_collect_db_helpers_roundtrip(tmp_path):
 def test_make_group_folds_rejects_direction_with_single_block():
     labels = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
     blocks = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
-    with pytest.raises(ValueError, match="at least 2 recordings .* LEFT, RIGHT, UP, DOWN, CENTER"):
+    with pytest.raises(SystemExit, match="at least 2 recordings .* LEFT, RIGHT, UP, DOWN, CENTER"):
         train.make_group_folds(labels, blocks)
 
 

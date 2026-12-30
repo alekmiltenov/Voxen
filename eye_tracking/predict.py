@@ -9,7 +9,7 @@ Press q to quit.
 import cv2
 import numpy as np
 
-from eye_tracking.collect import PREVIEW_URL, enlarge, preview_frames
+from eye_tracking.collect import PREVIEW_URL, enlarge, preview_frames, write
 from eye_tracking.model import LABELS, load_model, predict
 
 LABEL_COLORS = {
@@ -25,14 +25,11 @@ def draw(bgr: np.ndarray, label: int, confidence: float) -> np.ndarray:
     out = enlarge(bgr)
     h, w = out.shape[:2]
     color = LABEL_COLORS[label]
-    text = f"{LABELS[label]}  {confidence * 100:.1f}%"
-
-    cv2.putText(out, text, (16, 48), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (0, 0, 0), 5)
-    cv2.putText(out, text, (16, 48), cv2.FONT_HERSHEY_SIMPLEX, 1.1, color, 2)
+    write(out, f"{LABELS[label].title()} {confidence:.0%}", (12, 40), 1, color)
 
     bar_w = int(w * max(0.0, min(1.0, confidence)))
     cv2.rectangle(out, (0, h - 8), (bar_w, h), color, -1)
-    cv2.putText(out, "q: quit", (12, h - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (140, 140, 140), 1)
+    write(out, "q: quit", (12, h - 20), 0.55, (255, 255, 255))
     return out
 
 

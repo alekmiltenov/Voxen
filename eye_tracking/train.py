@@ -130,7 +130,7 @@ def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     for db_path, needs_prepare in sources:
         imgs, lbls, blks = load_frames(db_path, prepare=needs_prepare, block_offset=next_block)
         if not imgs:
-            raise ValueError(f"There are no pictures in {db_path}. Record some first, or delete the file.")
+            raise SystemExit(f"There are no pictures in {db_path}. Record some first, or delete the file.")
         all_imgs.extend(imgs)
         all_labels.extend(lbls)
         all_blocks.extend(blks)
@@ -139,7 +139,7 @@ def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         print(f"Loaded {len(imgs)} frames ({len(set(blks))} blocks) from {db_path}")
 
     if not all_imgs:
-        raise FileNotFoundError(f"No training frames found in {SHIPPED_DB} or {USER_DB}")
+        raise SystemExit(f"No training frames found in {SHIPPED_DB} or {USER_DB}")
 
     return (
         np.stack(all_imgs),
@@ -163,7 +163,7 @@ def make_group_folds(
 
     missing = [LABELS[c + 1] for c in range(NUM_CLASSES) if len(by_class[c]) < 2]
     if missing:
-        raise ValueError(
+        raise SystemExit(
             "Every direction needs at least 2 recordings with a pause of some seconds between them. "
             f"Record more of: {', '.join(missing)}"
         )

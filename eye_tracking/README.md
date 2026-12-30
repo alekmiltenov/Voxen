@@ -21,16 +21,19 @@ On macOS and Linux, write `.venv/bin/python` instead of `.venv\Scripts\python`.
 
 1. **Record.** `collect` shows the camera picture. Ask the person to look in one direction and hold the key for it: `1` left,
    `2` right, `3` up, `4` down, `5` center. `d` removes the last picture, `q` ends.
-   Record every direction **at least twice, with a pause of some seconds in between**, until its number at the bottom turns
-   green (80 pictures).
+   Record every direction **twice, and take the headset off and put it on again in between**: it never sits in quite the
+   same place. Go on until the number of every direction at the bottom turns green (80 pictures).
 2. **Train.** `train` first tests itself on recordings it has not seen, prints how often each direction is right, and then
    learns from everything.
-3. **Restart Voxen.** It uses the new model from now on.
+3. **Start Voxen again.** Stop it with Ctrl+C in its window, then start it as usual. From now on it uses the new model.
+
+If directions are wrong on another day, repeat all three steps. New recordings are added to the old ones.
 
 To watch the model at work, run `eye_tracking.predict` the same way.
 
 The recordings (`data/gaze.db`) and the model made from them (`data/gaze.pt`) stay on this computer. Git ignores that folder.
-Delete both files to go back to the model that comes with Voxen.
+**Before you record another person, move both files away**, or the model learns two eyes at once. Without these files, Voxen
+uses the model that comes with it.
 
 ## How good is it?
 
@@ -39,17 +42,26 @@ Delete both files to go back to the model that comes with Voxen.
 | Recordings it has not seen (39 recordings, 5 rounds) | **98.1%** | 100% | 100% | 99.2% | 90.4% | 99.1% |
 | One half of the session, trained on the other half, both ways | **97.2%** | 100% | 100% | 99.2% | 83.0% | 100% |
 
-These numbers are for the person in the pictures: 2,214 pictures of one eye, made in one sitting of 15 minutes. They say
-nothing about other people, another day, or a camera that has moved.
+These numbers are for the person in the pictures: 2,214 pictures of one eye, made in one sitting of 15 minutes. The second
+line is the average of 99.7% one way and 94.7% the other.
 
-How much the own recordings matter shows a stand-in for another eye: the same pictures, mirrored. The model that comes with
-Voxen recognizes 57% of them. When it also learns from one short recording of that eye for each direction, it recognizes all
-461 pictures of a second one (the originals of these pictures were not used for the training). A real other eye is harder:
-the mirrored one was recorded in the same sitting, with the same camera and light.
+**After the headset was taken off, expect less.** We trained in the same way with older recordings of our team, which have
+four directions and are not in this folder:
 
-**Down is the weakest direction.** Seen from the front, looking down lowers the eyelid almost like a blink. The model has no
-class for blinks, so one can look like a short "down". Voxen waits until several pictures agree before it believes a
-direction.
+| It learned from | Right on pictures of another sitting |
+| --- | --- |
+| Other days only | 40%, 63% and 80%, on three days |
+| The pictures in this folder and the first sitting of that day | 64% and 99%, on two days |
+
+It depends on how the headset sits. That is why step 1 asks you to take it off in between.
+
+**Another eye needs its own recordings.** As a stand-in we mirrored 461 of the pictures. The model that comes with Voxen
+recognizes 53% of them. After the two commands above, it recognized all of them in recordings it had not seen (their originals
+were left out). A real other eye is harder: the mirrored one has the same camera, light and sitting.
+
+**Down is the weakest direction.** All 33 mistakes come from one of its eight recordings, in which the eye is almost closed.
+The model does not know closed eyes, so a blink can look like any direction. Voxen waits until several pictures agree before
+it believes a direction.
 
 <details>
 <summary>How this was measured, and which mistakes it makes</summary>
@@ -79,4 +91,5 @@ Of 2,214 pictures (rows: where the eye looked, columns: what the model said):
 - **The network** has four convolution layers and two dense ones, 3 MB in total. On a laptop without a graphics card it needs
   about 10 milliseconds for a picture.
 - **Training** counts rare directions more, and changes the light in 70% of the pictures: brighter, darker, or lit from one
-  side. Shifting, blurring and mirroring made the results worse and are not used.
+  side. Shifting, turning, zooming and mirroring them as well helped in three of five tests with other days, but made the
+  best of these results much worse (82% instead of 99%), so it is not used.
