@@ -14,6 +14,7 @@ const DIRECTIONS = ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER']
 const KEYS = { ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown: 'DOWN', Enter: 'SELECT', ' ': 'SELECT', Escape: 'BACK' }
 
 export const signal = createStore(true) // false while the chosen sensor is not heard
+export const works = createStore(false) // whether the chosen input has done something since it was chosen
 
 const layers = []
 let scanning = false
@@ -45,11 +46,12 @@ export const showFocus = () => toTop('HERE')
 
 export function startInput(mode) {
   scanning = mode === 'switch'
+  works.set(scanning) // choosing with a switch takes two presses at the right moment, which is proof enough
   scanLater()
   showRing(mode !== 'touch')
   const stops = [
     listenToKeys(),
-    scanning ? listenToSwitch(() => send('PRESS')) : watchPointer(showProgress, showRing),
+    scanning ? listenToSwitch(() => send('PRESS')) : watchPointer(showProgress, showRing, () => mode === 'touch' && works.set(true)),
     ...(sources[mode] ? [listenToSensor(mode)] : []),
   ]
   return () => stops.forEach((stop) => stop())
@@ -72,7 +74,10 @@ function listenToSensor(mode) {
     }
     const { command, progress } = engine(heard && !document.hidden ? direction : 'NONE', time)
     showProgress(progress)
-    if (command) send(command)
+    if (!command) return
+    // The first command of a new input only shows that it works, see KeepMode.jsx.
+    if (settings.get().previousMode && !works.get()) works.set(true)
+    else send(command)
   }
 
   function waitForSilence() {

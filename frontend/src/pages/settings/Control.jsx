@@ -1,10 +1,9 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleDot, Crosshair, RotateCcw, Undo2 } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { modes } from '../../input/sources.js'
 import { centerAgain } from '../../input/webcam.js'
 import { change, defaults, settings, useSettings } from '../../settings.js'
 import { choice, onOff, percent, seconds, stepper } from './cards.js'
-import { KeepMode } from './KeepMode.jsx'
 import { SettingsScreen } from './SettingsScreen.jsx'
 import { useServerSettings } from './useServerSettings.js'
 
@@ -77,10 +76,8 @@ export function Control({ tabs }) {
   const { mode } = now
   const head = useServerSettings(mode === 'head' ? 'head/settings' : null)
   const reset = useReset(mode, head)
-  const [previous, setPrevious] = useState(null) // the input before this one, until the new one is confirmed
-  const forget = useCallback(() => setPrevious(null), [])
   const card = (id) => ({ id, value: now[id], set: (value) => change({ [id]: value }) })
-  const setMode = (value) => value !== mode && (setPrevious(mode), change({ mode: value }))
+  const setMode = (value) => value !== mode && change({ mode: value, previousMode: mode }) // see KeepMode.jsx
   const options = Object.entries(modes).map(([value, { label, detail, icon }]) => ({ value, label, detail, icon }))
 
   const cards = [
@@ -94,10 +91,5 @@ export function Control({ tabs }) {
     onOff({ ...card('speakFocus'), title: 'Spoken focus', hint: 'Says aloud where you are' }),
     reset,
   ].filter(Boolean)
-  return (
-    <>
-      <SettingsScreen tabs={tabs} cards={cards} />
-      {previous && <KeepMode previous={previous} onDone={forget} />}
-    </>
-  )
+  return <SettingsScreen tabs={tabs} cards={cards} />
 }

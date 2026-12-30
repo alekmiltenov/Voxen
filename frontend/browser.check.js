@@ -20,14 +20,15 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   // Never reaches a server that happens to run: nobody may get an SMS from a test.
   await context.route(/\/api\//, (route) => route.abort())
   await context.addInitScript((saved) => {
-    localStorage.setItem('voxen', JSON.stringify(saved))
+    localStorage.voxen ??= JSON.stringify(saved)
     window.said = []
     speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'en-US', localService: true }]
     speechSynthesis.speak = ({ text }) => text && window.said.push(text)
     window.SpeechSynthesisUtterance = function (text) { this.text = text }
     window.nameOf = (button) => (button.ariaLabel ?? button.innerText).replace(/\s+/g, ' ').trim()
     // The header of the home screen only repeats the Settings tile, for a helper with a mouse.
-    window.buttons = () => [...document.querySelectorAll('button:enabled')].filter((button) => location.hash !== '#/' || !button.closest('.header'))
+    window.buttons = () => [...document.querySelectorAll('button:enabled')]
+      .filter((button) => !button.closest(location.hash === '#/' ? '.header, [inert]' : '[inert]'))
     window.lit = () => buttons().flatMap((button, i) => (button.dataset.here ? i : []))
   }, settings)
   const page = await context.newPage()
@@ -46,6 +47,20 @@ async function assertAll(page, reached) {
 }
 
 const lit = (page) => page.evaluate(() => window.lit())
+
+// With one switch: waits until the button lights up and presses, first for its row, then for the button itself.
+async function choose(page, name) {
+  for (const alone of [false, true]) {
+    for (let step = 0; ; step++) {
+      assert.ok(step < 20, `${name} never lights up`)
+      const names = await page.evaluate(() => window.lit().map((i) => nameOf(buttons()[i])))
+      if (names.includes(name) && (!alone || names.length === 1)) break
+      await page.clock.runFor(SCAN_MS)
+    }
+    await page.keyboard.press('Space')
+  }
+  await page.clock.runFor(500) // for the next words
+}
 
 for (const screen of screens) {
   describe(`/${screen}`, { concurrency: true }, () => {
@@ -96,21 +111,43 @@ for (const screen of screens) {
   })
 }
 
+describe('nobody can be locked out by choosing an input that does not work', { concurrency: true }, () => {
+  const withSwitch = { mode: 'switch', scanMs: SCAN_MS }
+  const input = (page) => page.getAttribute('.header [data-direct]', 'aria-label')
+  const ways = {
+    'a press of the old switch': (page) => page.keyboard.press('Space'),
+    'a click of a mouse that lies still': async (page) => {
+      await page.mouse.down()
+      await page.mouse.up()
+      assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 0)
+      await page.clock.runFor(31000)
+    },
+    'a reload': (page) => page.reload(),
+    '30 seconds': (page) => page.clock.runFor(31000),
+  }
+  for (const [way, act] of Object.entries(ways)) for (const other of ['Head tilt with the headset', 'Touch finger or mouse']) {
+    test(`${way} brings the switch back from "${other}"`, async () => {
+      const page = await open('settings/control', withSwitch)
+      await page.mouse.move(300, 700) // where "Yes, keep it" would be
+      await choose(page, `Input: ${other}`)
+      assert.notEqual(await input(page), 'Settings. Input: One switch')
+      await act(page)
+      await page.waitForSelector('[data-here]')
+      assert.equal(await input(page), 'Settings. Input: One switch')
+    })
+  }
+
+  test('one that works can be kept', async () => {
+    const page = await open('settings/control')
+    await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).click()
+    await choose(page, 'Yes, keep it')
+    await page.reload()
+    assert.equal(await input(page), 'Settings. Input: One switch')
+  })
+})
+
 test('with one switch and without a server somebody can say "I need help"', async () => {
   const page = await open('', { mode: 'switch', scanMs: SCAN_MS })
-  // Waits until it lights up and presses, first for the row, then for the button.
-  async function choose(name) {
-    for (const alone of [false, true]) {
-      for (let step = 0; ; step++) {
-        assert.ok(step < 20, `${name} never lights up`)
-        const names = await page.evaluate(() => window.lit().map((i) => nameOf(buttons()[i])))
-        if (names.includes(name) && (!alone || names.length === 1)) break
-        await page.clock.runFor(SCAN_MS)
-      }
-      await page.keyboard.press('Space')
-    }
-    await page.clock.runFor(500) // for the next words
-  }
-  for (const name of ['Speak', 'I need', 'help', 'Speak']) await choose(name)
+  for (const name of ['Speak', 'I need', 'help', 'Speak']) await choose(page, name)
   assert.deepEqual(await page.evaluate(() => window.said), ['I need help'])
 })

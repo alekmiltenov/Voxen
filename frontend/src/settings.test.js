@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clean, defaults } from './settings.js'
+import { clean, defaults, restore } from './settings.js'
 import { createSavedStore } from './store.js'
 
 test('damaged or old settings become usable ones', () => {
@@ -13,6 +13,13 @@ test('damaged or old settings become usable ones', () => {
   assert.equal('unknown' in mixed, false)
   assert.deepEqual(mixed.head, { ...defaults.head, holdMs: 400, repeat: true })
   assert.deepEqual(clean({ list: { 0: 'a' } }, { list: ['b'] }), { list: ['b'] })
+})
+
+test('an input that was never confirmed does not survive a reload', () => {
+  const { mode, previousMode } = restore({ mode: 'head', previousMode: 'switch' })
+  assert.deepEqual([mode, previousMode], ['switch', ''])
+  assert.equal(restore({ mode: 'head' }).mode, 'head')
+  assert.equal(restore({ mode: 'head', previousMode: 'nonsense' }).mode, 'head')
 })
 
 test('a saved store works with a full, blocked or damaged storage', () => {

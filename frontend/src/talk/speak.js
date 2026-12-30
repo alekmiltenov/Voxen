@@ -60,5 +60,5 @@ export function speak(text) {
 // For the spoken focus. It never interrupts a sentence.
 export function sayLabel(text) {
   const voices = findVoices()
-  if (!sentence && voices.length) utter(text, voices)
+  if (text && !sentence && voices.length) utter(text, voices)
 }

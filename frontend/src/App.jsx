@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { KeepMode } from './components/KeepMode.jsx'
 import { LargeText } from './components/LargeText.jsx'
 import { startInput } from './input/input.js'
 import { centering } from './input/webcam.js'
@@ -17,14 +18,14 @@ import { useStore } from './store.js'
 import { unsaid } from './talk/speak.js'
 
 export default function App() {
-  const { mode } = useSettings()
+  const { mode, previousMode } = useSettings()
   const toRead = useStore(unsaid)
   const isCentering = useStore(centering)
   useEffect(() => startInput(mode), [mode])
 
   return (
     <>
-      <div inert={!!toRead}>
+      <div inert={!!(toRead || previousMode)}>
         <HashRouter>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -41,6 +42,7 @@ export default function App() {
           </Routes>
         </HashRouter>
       </div>
+      {previousMode && <KeepMode />}
       {toRead && <LargeText {...toRead} />}
       {isCentering && <p className="look-here">Look here</p>}
     </>

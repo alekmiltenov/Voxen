@@ -6,6 +6,7 @@ const engine = { steadyMs: 150, selectBy: 'RIGHT', holdMs: 1000, repeat: false, 
 
 export const defaults = {
   mode: 'touch', // touch, switch, or the name of a sensor
+  previousMode: '', // the input before this one, until the new one is confirmed
   scanMs: 1200, // single switch: how long a row or an item is lit
   rest: false, // resting the mouse pointer on a tile selects it
   restMs: 1500,
@@ -31,6 +32,7 @@ export const limits = {
 
 const allowed = {
   mode: Object.keys(modes),
+  previousMode: ['', ...Object.keys(modes)],
   selectBy: ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER'],
 }
 
@@ -46,6 +48,12 @@ export function clean(saved, standard = defaults, key) {
   return Math.min(Math.max(saved, smallest), largest)
 }
 
-export const settings = createSavedStore('voxen', (saved) => clean(saved))
+// Was the app closed before the new input was confirmed? Then the previous one comes back.
+export function restore(saved) {
+  const { previousMode, ...now } = clean(saved)
+  return { ...now, mode: previousMode || now.mode, previousMode: '' }
+}
+
+export const settings = createSavedStore('voxen', restore)
 export const useSettings = () => useStore(settings)
 export const change = (part) => settings.set({ ...settings.get(), ...part })

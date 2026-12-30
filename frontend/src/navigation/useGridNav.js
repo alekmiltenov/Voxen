@@ -43,7 +43,9 @@ export function useGridNav(rows, { start, onBack } = {}) {
     }
   })
   useEffect(() => takeInput((command) => onCommand(command)), [])
-  useEffect(() => showFocus(), [focus.id, focus.picked])
+  // The label counts too: the next words arrive after the focus is already there.
+  const label = rows.flat().find(({ id }) => id === focus.id)?.label
+  useEffect(() => showFocus(), [focus.id, focus.picked, label])
 
   function here(id) {
     if (mode !== 'switch' || focus.picked) return id === focus.id ? 'item' : undefined

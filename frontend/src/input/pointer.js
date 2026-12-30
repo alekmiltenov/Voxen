@@ -46,7 +46,7 @@ export function listenToSwitch(press) {
 }
 
 // Someone with a head mouse can point but not click. Resting the pointer on a tile selects it, if the settings say so.
-export function watchPointer(showProgress, showRing) {
+export function watchPointer(showProgress, showRing, onUse) {
   const hasMoved = createMovement()
   let tile = null
   let done = null // where it was selected last: the pointer has to leave this place first
@@ -72,7 +72,9 @@ export function watchPointer(showProgress, showRing) {
 
   const stop = listen({
     pointermove: (event) => {
-      if (!settings.get().rest || event.pointerType !== 'mouse' || !hasMoved(event)) return
+      if (!hasMoved(event)) return
+      onUse()
+      if (!settings.get().rest || event.pointerType !== 'mouse') return
       const { clientX: x, clientY: y } = event
       if (done && x >= done.left && x <= done.right && y >= done.top && y <= done.bottom) return
       done = null
@@ -86,7 +88,8 @@ export function watchPointer(showProgress, showRing) {
       rest(performance.now())
     },
     // Whoever clicks or touches does not need the ring.
-    pointerdown: () => {
+    pointerdown: ({ pointerType }) => {
+      if (pointerType !== 'mouse') onUse() // a mouse button that is pressed without moving can be a switch
       leave()
       if (settings.get().mode === 'touch') showRing(false)
     },
