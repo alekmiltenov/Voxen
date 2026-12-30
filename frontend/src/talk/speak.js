@@ -1,0 +1,64 @@
+import { settings } from '../settings.js'
+import { createStore } from '../store.js'
+
+// The voice of the app. What cannot be said aloud goes to this store as { text, why }, and is shown large.
+export const unsaid = createStore(null)
+
+// Chrome stays silent until the first click or key on the page, and who controls it with the eyes does neither.
+export const needsClick = createStore(false)
+
+const VOICES_MS = 2000 // some browsers load their voices late
+const voiceOf = window.speechSynthesis
+let sentence // the one being spoken
+
+if (voiceOf) {
+  const attempt = new SpeechSynthesisUtterance('')
+  attempt.onerror = ({ error }) => needsClick.set(error === 'not-allowed')
+  voiceOf.speak(attempt)
+  for (const event of ['pointerup', 'keyup']) addEventListener(event, () => needsClick.set(false))
+}
+
+function findVoices() {
+  const voices = voiceOf?.getVoices() ?? []
+  // The voices from the internet need it.
+  return navigator.onLine ? voices : voices.filter((voice) => voice.localService)
+}
+
+function utter(text, voices) {
+  const { voice, rate, pitch } = settings.get()
+  const english = voices.filter(({ lang }) => lang.startsWith('en'))
+  const chosen = voices.find(({ voiceURI }) => voiceURI === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? voices[0]
+  const utterance = Object.assign(new SpeechSynthesisUtterance(text), { voice: chosen, lang: chosen.lang, rate, pitch })
+  if (voiceOf.speaking || voiceOf.pending) voiceOf.cancel()
+  voiceOf.speak(utterance)
+  return utterance
+}
+
+function say(text, voices) {
+  if (!voices.length) return unsaid.set({ text, why: 'This browser has no voice' })
+  const utterance = (sentence = utter(text, voices))
+  const end = () => utterance === sentence && (sentence = null)
+  utterance.onend = end
+  utterance.onerror = ({ error }) => {
+    end()
+    if (error === 'canceled' || error === 'interrupted') return
+    const local = voices.filter((voice) => voice.localService)
+    if (local.length && !utterance.voice.localService) return say(text, local)
+    unsaid.set({ text, why: error === 'not-allowed' ? 'The browser stays silent until the first click or key' : 'The voice did not work' })
+  }
+}
+
+export function speak(text) {
+  const voices = findVoices()
+  if (voices.length || !voiceOf) return say(text, voices)
+  let waiting = true
+  const ready = () => waiting && ((waiting = false), say(text, findVoices()))
+  voiceOf.addEventListener('voiceschanged', ready, { once: true })
+  setTimeout(ready, VOICES_MS)
+}
+
+// For the spoken focus. It never interrupts a sentence.
+export function sayLabel(text) {
+  const voices = findVoices()
+  if (!sentence && voices.length) utter(text, voices)
+}

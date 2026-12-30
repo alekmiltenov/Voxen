@@ -1,0 +1,11 @@
+import { ScanFace } from 'lucide-react'
+import { listen } from '../server.js'
+
+// The tilt sensor of the headset. The server sends null while the head is upright.
+export const head = {
+  label: 'Head tilt',
+  detail: 'with the headset',
+  icon: ScanFace,
+  lost: 'No signal from the head sensor',
+  start: (report) => listen('ws/head', (sample) => report(sample ? (sample.command ?? 'CENTER') : 'NONE')).close,
+}

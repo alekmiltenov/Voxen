@@ -1,0 +1,73 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { showFocus, takeInput } from '../input/input.js'
+import { useSettings } from '../settings.js'
+import { sayLabel } from '../talk/speak.js'
+import { move, pick, scan, settle, TURNS, usable } from './grid.js'
+
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)')
+
+function flash(element) {
+  if (!lessMotion.matches) element.animate([{ backgroundColor: 'var(--amber)' }, {}], 300)
+}
+
+// Makes a screen work with every kind of input. The screen describes rows of items { id, run, disabled }: run is what
+// happens when the item is selected. In return it gets
+//   tile(id)   the properties for the button of this item
+//   place(id)  moves the focus there
+// The screen that was opened last gets all input, until it closes. onBack is what BACK does.
+export function useGridNav(rows, { start, onBack } = {}) {
+  const { mode, speakFocus } = useSettings()
+  const [saved, setFocus] = useState({ id: start })
+  const elements = useRef(new Map())
+  const reachable = usable(rows)
+  const focus = settle(reachable, saved)
+  if (focus.id !== saved.id) setFocus(focus) // so that it does not jump back when the item returns
+
+  const onCommand = useEffectEvent((command) => {
+    if (command === 'BACK') return onBack?.()
+    const element = elements.current.get(focus.id)
+    if (!element) return
+    const row = command === 'PRESS' && pick(reachable, focus)
+    if (command === 'HERE') {
+      element.focus()
+      if (speakFocus) sayLabel(element.ariaLabel ?? element.innerText)
+    } else if (row) setFocus(row)
+    else if (command === 'PRESS' || command === 'SELECT') element.click()
+    else if (command === 'STEP') setFocus(scan(reachable, focus))
+    else {
+      const span = (id) => {
+        const { left, right } = elements.current.get(id).getBoundingClientRect()
+        return [left, right]
+      }
+      setFocus(move(reachable, focus, command, span))
+    }
+  })
+  useEffect(() => takeInput((command) => onCommand(command)), [])
+  useEffect(() => showFocus(), [focus.id, focus.picked])
+
+  function here(id) {
+    if (mode !== 'switch' || focus.picked) return id === focus.id ? 'item' : undefined
+    return reachable[focus.row]?.some((item) => item.id === id) ? 'row' : undefined
+  }
+
+  return {
+    tile(id) {
+      const { run, disabled = false } = rows.flat().find((item) => item.id === id)
+      return {
+        disabled,
+        'data-here': here(id),
+        ref(element) {
+          elements.current.set(id, element)
+          return () => elements.current.delete(id)
+        },
+        onFocus: () => id !== focus.id && setFocus({ id, picked: true }),
+        onClick(event) {
+          flash(event.currentTarget)
+          setFocus({ id, picked: true, turns: TURNS })
+          run()
+        },
+      }
+    },
+    place: (id) => setFocus((now) => ({ ...now, id, picked: false, turns: 0 })),
+  }
+}
