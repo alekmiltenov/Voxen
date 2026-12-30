@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { MessageBar } from '../components/MessageBar.jsx'
 import { Screen } from '../components/Screen.jsx'
 import { Rows } from '../components/Tile.jsx'
+import { useClear } from '../components/useClear.js'
 import { inRows, LAST, useColumns, useScreen } from '../navigation/useScreen.js'
 import { settings } from '../settings.js'
 import { useStore } from '../store.js'
@@ -31,7 +32,7 @@ export default function Keyboard() {
   const { list, isBasic, loading } = useSuggestions(text, 4)
   const keyColumns = useColumns(10, 5, 4)
   const suggestionColumns = useColumns(4, 4, 2)
-  const actionColumns = useColumns(5, 5, 2)
+  const actionColumns = useColumns(6, 3, 2)
   const isEmpty = !text.trim()
 
   const type = (key) => message.set(typeKey(text, key))
@@ -99,6 +100,7 @@ export default function Keyboard() {
     { id: 'space', label: 'Space', wide: keyColumns >= 10 || undefined, run: () => type(' ') },
     { id: 'delete', label: 'Delete', icon: Delete, 'aria-label': 'Delete letter', disabled: !text, run: () => message.set(text.slice(0, -1)) },
     { id: 'deleteWord', label: 'Delete word', disabled: isEmpty, run: () => message.set(deleteWord(text)) },
+    useClear(text),
     { id: 'speak', label: 'Speak', icon: Volume2, tone: 'primary', disabled: isEmpty, run: say },
   ]
 

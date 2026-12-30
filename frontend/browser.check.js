@@ -207,6 +207,10 @@ test('keyboard completes prefixes, speaks, and keeps the message across screens'
   await page.getByRole('button', { name: 'water', exact: true }).click()
   await page.getByRole('button', { name: 'Speak', exact: true }).click()
   assert.deepEqual(await page.evaluate(() => window.said), ['I need water'])
+  for (const [name, text] of [['Clear', 'Type a letter or choose a word'], ['Undo', 'I need water']]) {
+    await page.getByRole('button', { name }).click()
+    assert.equal((await page.locator('.message').innerText()).trim(), text)
+  }
   await page.getByRole('button', { name: 'Back' }).click()
   await page.waitForSelector('.message')
   assert.equal((await page.locator('.message').innerText()).trim(), 'I need water')

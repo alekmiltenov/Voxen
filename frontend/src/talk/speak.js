@@ -42,16 +42,12 @@ export const listVoices = () => sortVoices(findVoices())
 
 export function subscribeVoices(listener) {
   voiceOf?.addEventListener('voiceschanged', listener)
-  if (typeof addEventListener === 'function') {
-    addEventListener('online', listener)
-    addEventListener('offline', listener)
-  }
+  addEventListener('online', listener)
+  addEventListener('offline', listener)
   return () => {
     voiceOf?.removeEventListener('voiceschanged', listener)
-    if (typeof removeEventListener === 'function') {
-      removeEventListener('online', listener)
-      removeEventListener('offline', listener)
-    }
+    removeEventListener('online', listener)
+    removeEventListener('offline', listener)
   }
 }
 
