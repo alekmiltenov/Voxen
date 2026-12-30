@@ -284,11 +284,11 @@ describe('the alarm', { concurrency: true }, () => {
 
 test('what appears by itself is closed only by a direction that was begun after its first second', async () => {
   const page = await open('speak', { mode: 'head' })
-  let tilt
-  await page.context().routeWebSocket(/ws\/head/, (socket) => (tilt = (command) => socket.send(JSON.stringify({ command }))))
+  const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
   await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
-  await page.reload()
-  await page.clock.runFor(20000) // finds the server
+  await page.reload() // finds the server
+  const socket = await connected
+  const tilt = (command) => socket.send(JSON.stringify({ command }))
   await page.evaluate(() => (speechSynthesis.getVoices = () => []))
   for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
   const hold = async (direction, ms) => {
@@ -351,7 +351,7 @@ test('a value that the server uses but could not save is shown, with the reason'
     if (isSaving) tilt = route.request().postDataJSON()
     return route.fulfill({ status: isSaving ? 500 : 200, json: isSaving ? { detail: 'This works now, but could not be saved.' } : tilt })
   })
-  await page.clock.runFor(20000) // finds the server
+  await page.reload() // finds the server
   const card = page.locator('.card', { hasText: 'Tilt needed' })
   assert.match(await card.innerText(), /20°/)
   await card.getByRole('button').last().click()
@@ -432,7 +432,7 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
       if (route.request().method() === 'POST') tilt = route.request().postDataJSON()
       return route.fulfill({ json: tilt })
     })
-    await page.clock.runFor(20000) // finds the server
+    await page.reload() // finds the server
     const values = async () => [(await saved(page)).head.holdMs, tilt.threshold]
     for (const [name, after] of Object.entries({ 'Hold time: Longer': [1200, 0.35], 'Tilt needed: More': [1000, 0.4] })) {
       await page.getByRole('button', { name }).focus()
