@@ -96,7 +96,7 @@ export default function Keyboard() {
   }))
 
   const actions = [
-    { id: 'page', label: numbers ? 'ABC' : '123', 'aria-label': numbers ? 'Letters' : 'Numbers', run: () => setNumbers((on) => !on) },
+    { id: 'page', label: numbers ? 'Letters' : 'Numbers', run: () => setNumbers((on) => !on) },
     { id: 'space', label: 'Space', wide: keyColumns >= 10 || undefined, run: () => type(' ') },
     { id: 'delete', label: 'Delete', icon: Delete, 'aria-label': 'Delete letter', disabled: !text, run: () => message.set(text.slice(0, -1)) },
     { id: 'deleteWord', label: 'Delete word', disabled: isEmpty, run: () => message.set(deleteWord(text)) },

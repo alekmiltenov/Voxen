@@ -35,7 +35,7 @@ export function KeepMode() {
   ].filter(Boolean)]
   const nav = useGridNav(rows, { start: 'undo', onBack: goBack })
   return (
-    <div className="large-text" role="dialog" aria-modal="true" data-direct>
+    <div className="large-text" role="dialog" aria-modal="true" aria-label="Keep this change?" data-direct>
       <p>Input: {modes[mode].label}</p>
       <FitText>{error || (isWorking ? 'Does this work for you?' : mode === 'touch' ? 'Touch here to try it' : mode === 'blink' ? 'Blink slowly to try it' : 'Move once to try it')}</FitText>
       <Rows rows={rows} nav={nav} />

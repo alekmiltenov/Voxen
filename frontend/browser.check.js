@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { after, describe, test } from 'node:test'
+import axe from 'axe-core'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
@@ -11,8 +12,12 @@ const screens = [
   '', 'speak', 'keyboard', 'phrases', 'food-and-drink', 'pain', 'pain/left-arm', 'ai-chat', 'ai-chat/write', 'emergency',
   'settings/control', 'settings/calibration', 'settings/phrases', 'settings/voice', 'settings/status',
 ]
-// The alarm has no address, it covers the screen where somebody chose Emergency. What it says, and after how long:
-const alarms = { 'SMS in 5 s': 500, 'SMS was NOT sent': 7000 }
+// These have no address. What they say: the screen they cover, what was chosen there, and how long ago.
+const dialogs = {
+  'SMS in 5 s': ['', 'Emergency', 500],
+  'SMS was NOT sent': ['', 'Emergency', 7000],
+  'No, go back': ['settings/control', 'Input: One switch button, key or tap', 100, { mode: 'touch' }],
+}
 const sizes = { laptop: [1366, 768], small: [1024, 600], tablet: [800, 1280], phone: [390, 844] }
 const SCAN_MS = 1200
 
@@ -20,7 +25,8 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
 const chrome = await chromium.launch({ channel: 'chrome' })
 after(() => Promise.all([chrome.close(), server.close()]))
 
-async function open(screen, settings = {}, [width, height] = sizes.laptop) {
+async function open(name, settings = {}, [width, height] = sizes.laptop) {
+  const [screen, chosen, ms, before] = dialogs[name] ?? [name]
   const context = await chrome.newContext({ viewport: { width, height }, hasTouch: true })
   // Never reaches a server that happens to run: nobody may get an SMS from a test.
   await context.route(/\/api\//, (route) => route.abort())
@@ -37,7 +43,7 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
     window.buttons = () => [...document.querySelectorAll('button:enabled')]
       .filter((button) => button.checkVisibility() && !button.closest(location.hash === '#/' ? '.header, [inert]' : '[inert]'))
     window.lit = () => buttons().flatMap((button, i) => (button.dataset.here ? i : []))
-  }, settings)
+  }, { ...settings, ...before })
   await context.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('', 'NotAllowedError') }
   })
@@ -45,14 +51,14 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   page.errors = []
   page.on('pageerror', (error) => page.errors.push(error.message))
   await page.clock.install()
-  await page.goto(server.resolvedUrls.local[0] + '#/' + (alarms[screen] ? '' : screen))
+  await page.goto(server.resolvedUrls.local[0] + '#/' + screen)
   await page.waitForSelector('[data-here]')
   // From now on time passes only when a test says so. Otherwise the result would depend on how busy the computer is.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10000)) // more than it can take to get there
-  if (alarms[screen]) {
-    await page.evaluate(() => document.querySelector('[data-tone=danger]').click())
-    await page.clock.runFor(alarms[screen])
-    await page.getByText(screen).waitFor()
+  if (chosen) {
+    await page.evaluate((chosen) => buttons().find((button) => nameOf(button) === chosen).click(), chosen)
+    await page.clock.runFor(ms)
+    await page.getByText(name).waitFor()
   }
   return page
 }
@@ -60,6 +66,17 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
 const lit = (page) => page.evaluate(() => window.lit())
 const missed = (page, reached) =>
   page.evaluate((reached) => buttons().filter((_, i) => !reached.includes(i)).map(nameOf), [...reached])
+
+// Contrast, names, roles and more, as far as a program can judge.
+async function assertAccessible(page) {
+  await page.clock.resume() // axe-core waits now and then
+  await page.evaluate(axe.source)
+  const found = await page.evaluate(async () => {
+    const { violations } = await window.axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })
+    return violations.flatMap(({ help, nodes }) => nodes.map(({ html }) => `${help}: ${html}`))
+  })
+  assert.deepEqual(found, [])
+}
 
 async function assertAll(page, reached) {
   assert.deepEqual(await missed(page, reached), [], 'not reached')
@@ -81,7 +98,7 @@ async function choose(page, name, press = () => page.keyboard.press('Space')) {
   await page.clock.runFor(500) // for the next words
 }
 
-for (const screen of [...screens, ...Object.keys(alarms)]) {
+for (const screen of [...screens, ...Object.keys(dialogs)]) {
   describe(`/${screen}`, { concurrency: true }, () => {
     test('the arrow keys reach every button', async () => {
       const page = await open(screen)
@@ -106,12 +123,14 @@ for (const screen of [...screens, ...Object.keys(alarms)]) {
       await assertAll(page, reached)
     })
 
+    test('axe-core finds nothing against WCAG 2.2 AA', async () => assertAccessible(await open(screen)))
+
     for (const [name, size] of Object.entries(sizes)) {
       test(`nothing is cut off, hidden or too small on a ${name}`, async () => {
         const page = await open(screen, {}, size)
         assert.deepEqual(await page.evaluate(() => {
           const found = []
-          const places = [...document.querySelectorAll('button')].filter((button) => button.checkVisibility()).map((button) => ({ name: nameOf(button), button, box: button.getBoundingClientRect() }))
+          const places = [...document.querySelectorAll('button')].filter((button) => button.checkVisibility() && !button.closest('[inert]')).map((button) => ({ name: nameOf(button), button, box: button.getBoundingClientRect() }))
           for (const { name, button, box } of places) {
             if (box.height < 72 || box.width < 72) found.push(`${name} is small: ${Math.round(box.width)}x${Math.round(box.height)}`)
             if (box.left < 0 || box.right > innerWidth) found.push(`${name} is outside`)
@@ -316,11 +335,12 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
 })
 
 test('a sentence that the browser refuses to say is shown large', async () => {
-  const page = await open('speak')
+  const page = await open('speak', {}, sizes.phone)
   // Chrome does so inside speak() until the first click or key, which somebody who looks or tilts never makes.
   await page.evaluate(() => (speechSynthesis.speak = (utterance) => utterance.onerror?.({ error: 'not-allowed' })))
   for (const name of ['I need', 'help', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
   assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /until the first click or key[^]*I need help/)
+  await assertAccessible(page)
 })
 
 test('a value that the server uses but could not save is shown, with the reason', async () => {

@@ -182,7 +182,7 @@ export function Guide({ start }) {
   const nav = useGridNav(rows, { onBack: close })
 
   return (
-    <div className="large-text guide" role="dialog" aria-modal="true" data-direct>
+    <div className="large-text guide" role="dialog" aria-modal="true" aria-label="Calibration" data-direct>
       <p>{title}</p>
       <div className="guide-field">
         <h2 role="status">{text}</h2>
