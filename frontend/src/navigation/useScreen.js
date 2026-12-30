@@ -12,7 +12,8 @@ export function useScreen(rows, { back = '/', start = rows[0]?.[0]?.id, isHome =
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const goBack = () => navigate(back === LAST && !window.history.state?.idx ? '/' : back)
-  const openSettings = () => navigate('/settings', { replace: pathname.startsWith('/settings') })
+  const open = (path) => () => navigate(path, { replace: pathname.startsWith(path) })
+  const openSettings = open('/settings')
   const header = [{ id: 'back', run: goBack }, { id: 'settings', run: openSettings }, { id: 'help', run: alarm.start }]
   const nav = useGridNav(isHome ? rows : [header, ...rows], { start, onBack: isHome ? undefined : goBack })
   return { ...nav, isHome, openSettings }

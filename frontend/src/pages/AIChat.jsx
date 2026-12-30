@@ -14,9 +14,9 @@ import { speak } from '../talk/speak.js'
 // What stands below the messages.
 function remarkOn({ messages, isWaiting, error }, server) {
   if (isWaiting) return 'Waiting for the answer…'
+  if (server && !server.chat) return 'AI chat is not set up yet. It needs a GROQ_API_KEY in the file .env'
   if (error || messages.length) return error
-  if (!server) return 'AI chat needs the Voxen server and the internet'
-  return server.chat ? 'Say something to the AI' : 'AI chat needs a GROQ_API_KEY in .env'
+  return server ? 'Say something to the AI' : 'AI chat needs the Voxen server and the internet'
 }
 
 function Conversation({ talk }) {
