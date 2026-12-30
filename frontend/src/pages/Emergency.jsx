@@ -21,10 +21,10 @@ export default function Emergency() {
       const { message } = await post('emergency')
       setResult(message ?? 'The server did not say whether the alert was sent.')
     } catch (error) {
-      // Without an answer nobody knows: the server may have sent it before the connection broke.
-      const known = error.status ? 'The alert was NOT sent.' : 'It is NOT certain that the alert was sent.'
+      // Without a clear answer nobody knows: it may have gone out before the connection to the server or to Twilio broke.
+      const known = error.status && error.status !== 504 ? 'The alert was NOT sent.' : 'It is NOT certain that the alert was sent.'
       setResult(`${known} Call for help out loud. Reason: ${error.message}`)
-      unsaid.set({ text: `${known} Call for help out loud.`, why: error.message.replace(/\.$/, '') }) // on every screen
+      unsaid.set({ text: `${known} Call for help out loud.`, why: error.message.replace(/\.$/, ''), isAlert: true }) // on every screen
     }
     setIsSending(false)
   }

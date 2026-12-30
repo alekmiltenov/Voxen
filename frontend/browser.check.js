@@ -37,6 +37,8 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   await page.clock.install()
   await page.goto(server.resolvedUrls.local[0] + '#/' + screen)
   await page.waitForSelector('[data-here]')
+  // From now on time passes only when a test says so. Otherwise the result would depend on how busy the computer is.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
   return page
 }
 
@@ -144,6 +146,21 @@ test('an alert that fails after its screen was left is still shown, also on a ph
   const text = page.locator('.large-text .fit-text')
   assert.match(await text.innerText(), /^The alert was NOT sent/)
   assert.equal(await text.evaluate((box) => box.scrollHeight <= box.clientHeight), true)
+})
+
+test('no sentence covers an alert that may have failed', async () => {
+  const page = await open('emergency')
+  await page.evaluate(() => (speechSynthesis.getVoices = () => []))
+  let answer
+  const asked = new Promise((resolve) => (answer = resolve))
+  await page.context().route(/\/api\/emergency/, answer)
+  await page.getByRole('button', { name: 'Send the alert' }).click()
+  await page.evaluate(() => (location.hash = '#/speak'))
+  for (const name of ['I need', 'help', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
+  await (await asked).fulfill({ status: 504, json: { detail: 'Twilio did not answer.' } })
+  await page.locator('.large-text').waitFor()
+  await page.clock.runFor(3000)
+  assert.match(await page.locator('.large-text').innerText(), /Twilio did not answer[^]*NOT certain that the alert was sent/)
 })
 
 test('a sentence that the browser refuses to say is shown large', async () => {
