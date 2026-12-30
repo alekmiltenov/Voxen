@@ -4,7 +4,7 @@ import os
 import time
 
 _FAILED = {"failed", "undelivered", "canceled"}
-_CHECK_AFTER_SECONDS = (0.5, 1, 1.5, 2)
+_FOLLOW_SECONDS = 5
 
 
 def _reason(error_code, text) -> str:
@@ -46,10 +46,14 @@ def send_sms(to_phone: str, message: str) -> dict:
         }
 
     # Twilio accepts a message first and finds out a moment later whether it can be delivered.
-    for seconds in _CHECK_AFTER_SECONDS:
-        if sms.status == "delivered" or sms.status in _FAILED:
-            break
-        time.sleep(seconds)
+    deadline = time.monotonic() + _FOLLOW_SECONDS
+    while (
+        sms.status != "delivered"
+        and sms.status not in _FAILED
+        and time.monotonic() < deadline
+    ):
+        time.sleep(0.7)
+        client.http_client.timeout = max(0.5, deadline - time.monotonic())
         try:
             sms = client.messages(sms.sid).fetch()
         except Exception:  # noqa: BLE001, S112 - delivery remains unknown

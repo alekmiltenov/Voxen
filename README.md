@@ -64,4 +64,4 @@ This starts the backend on port `8000` and then launches the frontend dev server
 
 ## Environment variables (optional)
 
-Copy `.env.example` to `.env` and fill in what you need. Without a value, only the feature it belongs to is off.
+Copy `.env.example` to `.env` and fill in what you need. Without a value, the default is used or only that feature is off.
