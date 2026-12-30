@@ -44,9 +44,11 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
 
 // Somebody who tilts the head. The returned function holds a direction for some milliseconds.
 async function wearHeadset(page) {
+  const address = page.url()
+  await page.goto('about:blank') // nothing that was asked before gets an answer now
   const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
   await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
-  await page.reload() // finds the server
+  await page.goto(address)
   const socket = await connected
   return async (command, ms) => {
     for (let passed = 0; passed < ms; passed += 50) {
