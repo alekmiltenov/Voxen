@@ -1,3 +1,4 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
 fastapi~=0.135
 uvicorn[standard]~=0.44
 python-dotenv~=1.2
@@ -9,3 +10,4 @@ transformers~=5.5
 groq~=1.1
 twilio~=9.10
 websocket-client~=1.9
+websockets>=14
