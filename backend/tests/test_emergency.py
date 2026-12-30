@@ -1,3 +1,6 @@
+import pytest
+from fastapi import HTTPException
+
 from backend import emergency
 
 
@@ -20,6 +23,14 @@ def test_a_failed_sms_is_never_reported_as_sent(monkeypatch):
         {"success": False, "message": "SMS not sent", "error": "no credit"},
     )
     assert result == {"success": False, "message": "no credit"}
+
+
+@pytest.mark.parametrize("success, status", [(False, 502), (None, 504)])
+def test_the_status_says_whether_it_is_certain(monkeypatch, success, status):
+    alert(monkeypatch, "+15550100", {"success": success, "error": "the reason"})
+    with pytest.raises(HTTPException) as error:
+        emergency.alert()
+    assert (error.value.status_code, error.value.detail) == (status, "the reason")
 
 
 def test_without_a_configured_number_nothing_is_sent(monkeypatch):

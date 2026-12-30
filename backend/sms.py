@@ -3,6 +3,8 @@
 import os
 import time
 
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
+
 _FAILED = {"failed", "undelivered", "canceled"}
 _FOLLOW_SECONDS = 5
 
@@ -13,6 +15,12 @@ def _reason(error_code, text) -> str:
     return text or "Twilio gave no reason"
 
 
+def _never_connected(error) -> bool:
+    # requests keeps the reason of urllib3 inside its own error.
+    reason = getattr(error.args[0] if error.args else None, "reason", None)
+    return isinstance(reason, (ConnectTimeoutError, NewConnectionError))
+
+
 def make_client(sid, token):
     from twilio.http.http_client import TwilioHttpClient
     from twilio.rest import Client
@@ -21,6 +29,7 @@ def make_client(sid, token):
 
 
 def send_sms(to_phone: str, message: str) -> dict:
+    """success is True, False, or None if nobody knows whether the message went out."""
     account_sid = os.getenv("ACCOUNT_SID")
     auth_token = os.getenv("AUTH_TOKEN")
     messaging_service_sid = os.getenv("MESSAGING_SERVICE_SID")
@@ -37,13 +46,18 @@ def send_sms(to_phone: str, message: str) -> dict:
             messaging_service_sid=messaging_service_sid, body=message, to=to_phone
         )
     except Exception as e:  # noqa: BLE001 - never expose account details
-        # str(e) can contain the account number, e.msg is only Twilio's sentence.
-        text = getattr(e, "msg", None) or "Twilio could not be reached"
-        return {
-            "success": False,
-            "message": "SMS not sent",
-            "error": _reason(getattr(e, "code", None), text),
-        }
+        if getattr(e, "status", 500) < 500:  # Twilio refused it
+            # str(e) can contain the account number, e.msg is only Twilio's sentence.
+            error = _reason(e.code, getattr(e, "msg", None))
+        elif _never_connected(e):
+            error = "Twilio could not be reached"
+        else:
+            return {
+                "success": None,
+                "message": "SMS may have been sent",
+                "error": "Twilio did not answer. Nobody knows whether the SMS went out.",
+            }
+        return {"success": False, "message": "SMS not sent", "error": error}
 
     # Twilio accepts a message first and finds out a moment later whether it can be delivered.
     deadline = time.monotonic() + _FOLLOW_SECONDS
@@ -69,5 +83,5 @@ def send_sms(to_phone: str, message: str) -> dict:
         return {"success": True, "message": "SMS delivered"}
     return {
         "success": True,
-        "message": "SMS accepted, but delivery is not confirmed yet",
+        "message": "Twilio accepted the SMS, delivery is not confirmed yet",
     }
