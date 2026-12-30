@@ -24,7 +24,7 @@ LOCAL = build_opener(
 
 def fits(python):
     """Whether .venv works. A first start that was interrupted leaves it without pip, and an update of Python breaks it."""
-    code = "import pip, sys; sys.exit(sys.version_info < (3, 11))"
+    code = "import sys; from importlib.metadata import version; version('pip'); sys.exit(sys.version_info < (3, 11))"
     try:
         result = subprocess.run([python, "-c", code], capture_output=True, check=False)
     except OSError:  # there is none yet
