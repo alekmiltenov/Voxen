@@ -1,5 +1,6 @@
 """Run with python start.py from any directory."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -64,11 +65,13 @@ def prepare():
 
 
 def answers():
+    """Whether Voxen is running. Another program may use the same address."""
     try:
         with LOCAL.open(URL + "/api/health", timeout=0.5) as response:
-            return b'"suggestions"' in response.read(5000)
-    except (OSError, HTTPException):  # nobody, or another program
+            health = json.loads(response.read(5000))
+    except (OSError, HTTPException, ValueError):  # nobody, or no JSON
         return False
+    return isinstance(health, dict) and health.keys() >= {"store", "suggestions"}
 
 
 def main():

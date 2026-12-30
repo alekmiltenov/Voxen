@@ -69,7 +69,7 @@ def test_a_second_start_only_opens_the_browser(monkeypatch):
 def test_browser_opens_once_after_health(monkeypatch):
     monkeypatch.setattr(start, "prepare", lambda: "python")
     proc = MagicMock()
-    proc.poll.side_effect = [None, None, None, None, 0]
+    proc.poll.side_effect = [None, None, None, None, None, 0]
     proc.returncode = 0
     monkeypatch.setattr(start.subprocess, "Popen", lambda *a, **k: proc)
     monkeypatch.setattr(start.time, "sleep", lambda seconds: None)
@@ -77,8 +77,9 @@ def test_browser_opens_once_after_health(monkeypatch):
     local.open.side_effect = [
         OSError(),
         BadStatusLine("another program"),
-        io.BytesIO(b"<h1>Another program</h1>"),
-        io.BytesIO(b'{"suggestions": ""}'),
+        io.BytesIO(b'<div id="suggestions" class="store">Another program</div>'),
+        io.BytesIO(b'["store", "suggestions"]'),
+        io.BytesIO(b'{"store": "sqlite", "suggestions": "loading"}'),
     ]
     monkeypatch.setattr(start, "LOCAL", local)
     browser = MagicMock()
