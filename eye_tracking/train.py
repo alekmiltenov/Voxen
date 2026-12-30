@@ -3,8 +3,8 @@
 Usage:
     python -m eye_tracking.train
 
-Reads:  eye_tracking/training_data.db plus data/gaze.db (if present)
-Saves:  eye_tracking/model.pt (weights only)
+Reads:  eye_tracking/training_data.db, and data/gaze.db with this person's own recordings if there are any
+Saves:  data/gaze.pt with own recordings, otherwise eye_tracking/model.pt (weights only)
 """
 
 import os
@@ -26,6 +26,7 @@ from eye_tracking.model import (
     LABELS,
     MODEL_PATH,
     NUM_CLASSES,
+    OWN_MODEL_PATH,
     EyeTrackCNN,
     preprocess_eye_frame,
 )
@@ -107,8 +108,11 @@ def load_frames(
     return images, labels, blocks
 
 
-def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Load the shipped dataset plus any personal recordings in data/gaze.db."""
+def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Load the shipped dataset plus any personal recordings in data/gaze.db.
+
+    The last array says which pictures are personal recordings.
+    """
     # training_data.db was collected before collect.py equalized frames (pixel std 8-43 vs ~74),
     # so it needs preprocess_eye_frame once; data/gaze.db stores already-prepared PNGs.
     sources: list[tuple[Path, bool]] = []
@@ -120,6 +124,7 @@ def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     all_imgs: list[np.ndarray] = []
     all_labels: list[int] = []
     all_blocks: list[int] = []
+    all_own: list[bool] = []
     next_block = 0
 
     for db_path, needs_prepare in sources:
@@ -129,6 +134,7 @@ def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         all_imgs.extend(imgs)
         all_labels.extend(lbls)
         all_blocks.extend(blks)
+        all_own.extend([db_path == USER_DB] * len(imgs))
         next_block = max(blks) + 1
         print(f"Loaded {len(imgs)} frames ({len(set(blks))} blocks) from {db_path}")
 
@@ -139,6 +145,7 @@ def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         np.stack(all_imgs),
         np.array(all_labels, dtype=np.int64),
         np.array(all_blocks, dtype=np.int64),
+        np.array(all_own),
     )
 
 
@@ -156,7 +163,10 @@ def make_group_folds(
 
     missing = [LABELS[c + 1] for c in range(NUM_CLASSES) if len(by_class[c]) < 2]
     if missing:
-        raise ValueError(f"Need at least 2 recording blocks per direction for CV; too few for: {missing}")
+        raise ValueError(
+            "Every direction needs at least 2 recordings with a pause of some seconds between them. "
+            f"Record more of: {', '.join(missing)}"
+        )
 
     k = min(n_folds, *(len(v) for v in by_class.values()))
     block_to_fold: dict[int, int] = {}
@@ -171,6 +181,22 @@ def make_group_folds(
 
     fold_ids = np.array([block_to_fold[int(b)] for b in blocks], dtype=np.int64)
     return [(np.where(fold_ids != f)[0], np.where(fold_ids == f)[0]) for f in range(k)]
+
+
+def make_splits(
+    labels: np.ndarray,
+    blocks: np.ndarray,
+    own: np.ndarray,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Test only on this person's recordings if there are any, and always train on everybody else's.
+
+    A result that mixes both would look good even if this person's eye is never recognized.
+    """
+    if not own.any():
+        return make_group_folds(labels, blocks)
+    others, mine = np.where(~own)[0], np.where(own)[0]
+    folds = make_group_folds(labels[mine], blocks[mine])
+    return [(np.concatenate([others, mine[train]]), mine[test]) for train, test in folds]
 
 
 def augment_lighting(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -292,9 +318,13 @@ def train() -> dict:
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     cv2.setNumThreads(1)
 
-    imgs, labels, blocks = load_all_data()
-    folds = make_group_folds(labels, blocks, n_folds=N_FOLDS)
-    print(f"\nRunning {len(folds)}-fold grouped cross-validation across {len(np.unique(blocks))} blocks...", flush=True)
+    imgs, labels, blocks, own = load_all_data()
+    folds = make_splits(labels, blocks, own)
+    tested = own if own.any() else ~own
+    print(
+        f"\nTesting {len(folds)} times on {'your own ' if own.any() else ''}recordings that training has not seen...",
+        flush=True,
+    )
 
     oof_preds = np.full(len(labels), -1, dtype=np.int64)
     for fold_idx, (tr_idx, val_idx) in enumerate(folds):
@@ -308,14 +338,15 @@ def train() -> dict:
             flush=True,
         )
 
-    metrics = evaluate_predictions(labels, oof_preds)
-    print("\nGrouped CV results (unseen recording blocks):")
+    metrics = evaluate_predictions(labels[tested], oof_preds[tested])
+    print("\nResults on unseen recordings:")
     print(format_report(metrics), flush=True)
 
     print(f"\nTraining final model on all {len(labels)} frames...", flush=True)
     final_model = fit_model(imgs, labels, np.arange(len(labels)), epochs=EPOCHS, seed=SEED)
-    torch.save(final_model.state_dict(), MODEL_PATH)
-    print(f"Saved weights to {MODEL_PATH}", flush=True)
+    path = OWN_MODEL_PATH if own.any() else MODEL_PATH
+    torch.save(final_model.state_dict(), path)
+    print(f"Saved weights to {path}. Voxen uses them after its next start.", flush=True)
     return metrics
 
 

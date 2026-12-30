@@ -17,6 +17,8 @@ LABELS = {
 
 IMG_H = IMG_W = 64
 MODEL_PATH = Path(__file__).with_name("model.pt")
+# Trained with this person's own recordings. Like them, it stays out of git.
+OWN_MODEL_PATH = Path(__file__).parent.parent / "data" / "gaze.pt"
 
 
 def preprocess_eye_frame(frame: np.ndarray) -> np.ndarray:
@@ -58,7 +60,8 @@ class EyeTrackCNN(nn.Module):
         return self.fc2(x)
 
 
-def load_model(path=MODEL_PATH) -> EyeTrackCNN:
+def load_model() -> EyeTrackCNN:
+    path = OWN_MODEL_PATH if OWN_MODEL_PATH.exists() else MODEL_PATH
     model = EyeTrackCNN()
     model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
     return model.eval()
@@ -72,10 +75,3 @@ def predict(model: EyeTrackCNN, picture: np.ndarray) -> tuple[int, float]:
         probs = F.softmax(model(batch), dim=1)[0]
     best = int(probs.argmax())
     return best + 1, float(probs[best])
-
-
-if __name__ == "__main__":
-    model = EyeTrackCNN().eval()
-    dummy = np.zeros((IMG_H, IMG_W), dtype=np.uint8)
-    label, conf = predict(model, dummy)
-    print(f"Predicted: {LABELS[label]} ({label}), confidence={conf:.4f}")

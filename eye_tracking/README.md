@@ -1,59 +1,77 @@
-# Eye-Tracking Gaze Model
+# The gaze model
 
-`eye_tracking/` classifies close-up eye camera pictures into five gaze directions: `1 LEFT`, `2 RIGHT`, `3 UP`, `4 DOWN`, `5 CENTER`.
+A small network looks at one picture from the eye camera and says where the eye points: left, right, up, down or center.
 
-## What the model sees
+**Every person needs their own recordings.** The pictures in this folder show one eye of one person, and the model that
+comes with Voxen learned from them. For anybody else it is only a starting point.
 
-Every camera picture passes through `preprocess_eye_frame` in `model.py` exactly once:
+## Teach it a new eye
 
-1. Convert to grayscale
-2. Histogram equalization (`cv2.equalizeHist`) to normalize exposure and room lighting
-3. Resize to `64 x 64`
+You need the headset, about five minutes of recording, and about ten minutes of computing time. Start Voxen first
+(`python start.py`), then open a second terminal in the project folder.
 
-The CNN (`EyeTrackCNN`) takes `(1, 64, 64)` pixel values in `[0, 1]` and outputs 5 class logits; `predict(model, picture)` applies softmax and returns `(label, probability)`.
+On Windows:
 
-- New recordings from `collect.py` are prepared once with `preprocess_eye_frame`, saved losslessly as PNG in `data/gaze.db`, and loaded as-is by `train.py`.
-- The shipped `training_data.db` (2,214 frames) was recorded before `collect.py` equalized frames (pixel std 8–43 vs ~74 after equalization), so `train.py` runs `preprocess_eye_frame` on it once on load to match live input.
-
-## Collect and train for a new person
-
-Start the backend server first so `/ws/esp32/preview` streams the eye camera, then run from the repository root:
-
-```bash
-python -m eye_tracking.collect   # press 1-5 to save, d to undo, q to quit -> data/gaze.db
-python -m eye_tracking.train     # grouped CV report + retrains eye_tracking/model.pt
-python -m eye_tracking.predict   # check live predictions from the same preview stream
+```
+.venv\Scripts\python -m eye_tracking.collect
+.venv\Scripts\python -m eye_tracking.train
 ```
 
-Aim for at least two separate short bursts per direction (pause a few seconds and relax between bursts) and ~80+ frames per direction. Personal recordings go to `data/gaze.db`, which `.gitignore` ignores so private eye pictures stay out of git. `train.py` combines `eye_tracking/training_data.db` with `data/gaze.db` when present.
+On macOS and Linux, write `.venv/bin/python` instead of `.venv\Scripts\python`.
 
-## Measured accuracy
+1. **Record.** `collect` shows the camera picture. Ask the person to look in one direction and hold the key for it: `1` left,
+   `2` right, `3` up, `4` down, `5` center. `d` removes the last picture, `q` ends.
+   Record every direction **at least twice, with a pause of some seconds in between**, until its number at the bottom turns
+   green (80 pictures).
+2. **Train.** `train` first tests itself on recordings it has not seen, prints how often each direction is right, and then
+   learns from everything.
+3. **Restart Voxen.** It uses the new model from now on.
 
-The shipped `training_data.db` contains 2,214 frames from one sitting (14.5 minutes, two passes through all 5 directions, 39 recording blocks split on label changes or pauses > 3 s). Because consecutive frames are captured at ~5 fps (170 exact duplicates, median consecutive pixel MAD 1.44), a random split leaks near-identical frames into validation.
+To watch the model at work, run `eye_tracking.predict` the same way.
 
-To measure honestly, `train.py` uses **5-fold stratified grouped cross-validation** where whole recording blocks stay together in either training or test (never both) and every direction appears in every fold. Training uses class-weighted `CrossEntropyLoss` on logits and uneven-lighting augmentation followed by re-equalization (affine jitter, blur, and horizontal flip were tested and dropped because each reduced unseen-block accuracy).
+The recordings (`data/gaze.db`) and the model made from them (`data/gaze.pt`) stay on this computer. Git ignores that folder.
+Delete both files to go back to the model that comes with Voxen.
 
-| Evaluation | Overall | Balanced | LEFT | RIGHT | UP | DOWN | CENTER |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| New model — 5-fold grouped block CV (39 blocks, unseen) | **98.10%** | **97.74%** | 100.0% | 100.0% | 99.2% | 90.4% | 99.1% |
-| New model — 2-fold pass CV (Pass 1 vs Pass 2, unseen) | **97.24%** | **96.45%** | 100.0% | 100.0% | 99.2% | 83.0% | 100.0% |
-| Previous `model.pt` on the same 39 blocks *(in-sample)* | 99.86% | 99.84% | 100.0% | 100.0% | 99.2% | 100.0% | 100.0% |
+## How good is it?
 
-*The previous `model.pt` was trained with a random 80/20 split over these same 39 blocks, so it saw near-identical frames from every test block during training.*
+| Tested on | All pictures | Left | Right | Up | Down | Center |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Recordings it has not seen (39 recordings, 5 rounds) | **98.1%** | 100% | 100% | 99.2% | 90.4% | 99.1% |
+| The second half of the session, trained on the first, and the other way round | **97.2%** | 100% | 100% | 99.2% | 83.0% | 100% |
 
-5-fold grouped CV confusion matrix (rows = true, cols = predicted):
+These numbers are for the person in the pictures: 2,214 pictures of one eye, made in one sitting of 15 minutes. They say
+nothing about other people, another day, or a camera that has moved.
 
-```text
-          LEF   RIG    UP   DOW   CEN
-  LEFT    346     0     0     0     0
-  RIGHT     0   460     0     0     0
-  UP        0     0   381     0     3
-  DOWN      0     0    20   309    13
-  CENTER    0     6     0     0   676
-```
+**Down is the weakest direction.** Seen from the front, looking down lowers the eyelid almost like a blink. The model has no
+class for blinks, so one can look like a short "down". Voxen waits until several pictures agree before it believes a
+direction.
 
-## Limits
+<details>
+<summary>How this was measured, and which mistakes it makes</summary>
 
-- **One person, one eye, one sitting.** The shipped numbers only reflect generalization across short pauses for the same person and camera mount. A new user or a noticeably shifted camera must collect their own frames in `data/gaze.db` and retrain.
-- **DOWN is the weakest class** (90.4% on unseen blocks, 83.0% across passes): from a close front camera, looking down lowers the eyelid almost like a blink, so shifted framing or squinting can confuse DOWN with UP or CENTER.
-- **No blink class.** Blinks and transitions can temporarily trigger DOWN or another direction; the backend's stability window filters brief flickers.
+The camera takes about five pictures a second, so neighbours are nearly identical. Drawing test pictures at random, as an
+earlier version did, tests the network on what it has already learned. Now a whole recording (one direction, until the
+direction changes or there is a pause of more than 3 seconds) is either used for training or for the test, never for both.
+With your own recordings, the test uses only yours.
+
+Of 2,214 pictures (rows: where the eye looked, columns: what the model said):
+
+| | Left | Right | Up | Down | Center |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Left** | 346 | | | | |
+| **Right** | | 460 | | | |
+| **Up** | | | 381 | | 3 |
+| **Down** | | | 20 | 309 | 13 |
+| **Center** | | 6 | | | 676 |
+
+</details>
+
+## How it works
+
+- **The same preparation everywhere.** `preprocess_eye_frame` turns every picture into 64 x 64 grey pixels and evens out the
+  brightness (histogram equalization). It runs exactly once per picture: when recording, and when Voxen is used.
+  The pictures in `training_data.db` were stored without it, so `train.py` prepares them when it loads them.
+- **The network** has four convolution layers and two dense ones, 3 MB in total. On a laptop without a graphics card it needs
+  about 10 milliseconds for a picture.
+- **Training** counts rare directions more, and changes the light in 70% of the pictures: brighter, darker, or lit from one
+  side. Shifting, blurring and mirroring made the results worse and are not used.

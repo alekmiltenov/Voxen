@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from eye_tracking.collect import PREVIEW_URL, preview_frames
-from eye_tracking.model import LABELS, MODEL_PATH, load_model, predict
+from eye_tracking.model import LABELS, load_model, predict
 
 LABEL_COLORS = {
     1: (0, 140, 255),   # LEFT
@@ -37,13 +37,7 @@ def draw(bgr: np.ndarray, label: int, confidence: float) -> np.ndarray:
 
 
 def main() -> None:
-    if not MODEL_PATH.exists():
-        print(f"No model found at {MODEL_PATH}. Run python -m eye_tracking.train first.")
-        return
-
-    model = load_model(MODEL_PATH)
-    print(f"Loaded model from {MODEL_PATH}")
-
+    model = load_model()
     try:
         for bgr in preview_frames(PREVIEW_URL):
             label, conf = predict(model, bgr)

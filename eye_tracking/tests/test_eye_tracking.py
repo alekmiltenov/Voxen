@@ -40,6 +40,32 @@ def test_group_folds_never_split_a_block_and_cover_every_direction():
     assert sorted(seen_val) == list(range(len(labels)))
 
 
+def test_a_new_person_is_tested_on_their_own_recordings_only():
+    # Two blocks for each direction from the shipped recordings, then two of the new person's.
+    labels = np.repeat(np.tile(np.arange(model.NUM_CLASSES), 4), 3)
+    blocks = np.repeat(np.arange(4 * model.NUM_CLASSES), 3)
+    own = blocks >= 2 * model.NUM_CLASSES
+
+    splits = train.make_splits(labels, blocks, own)
+    assert sorted(np.concatenate([test for _, test in splits])) == list(np.where(own)[0])
+    for train_idx, test_idx in splits:
+        assert set(np.where(~own)[0]) <= set(train_idx)
+        assert set(blocks[train_idx]).isdisjoint(blocks[test_idx])
+        assert set(labels[train_idx[own[train_idx]]]) == set(range(model.NUM_CLASSES))
+
+    nobody = np.zeros(len(labels), dtype=bool)
+    assert sum(len(test) for _, test in train.make_splits(labels, blocks, nobody)) == len(labels)
+
+
+def test_the_own_model_is_used_when_there_is_one(tmp_path, monkeypatch):
+    own = model.EyeTrackCNN()
+    monkeypatch.setattr(model, "OWN_MODEL_PATH", tmp_path / "gaze.pt")
+    shipped = model.load_model().fc2.bias
+    torch.save(own.state_dict(), model.OWN_MODEL_PATH)
+    assert torch.equal(model.load_model().fc2.bias, own.fc2.bias)
+    assert not torch.equal(shipped, own.fc2.bias)
+
+
 def test_stored_picture_is_not_prepared_twice(tmp_path, monkeypatch):
     # A low-contrast gradient would change drastically if equalizeHist ran a second time.
     raw = np.linspace(40, 90, model.IMG_H * model.IMG_W, dtype=np.uint8).reshape(model.IMG_H, model.IMG_W)
@@ -136,7 +162,7 @@ def test_collect_db_helpers_roundtrip(tmp_path):
 def test_make_group_folds_rejects_direction_with_single_block():
     labels = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
     blocks = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
-    with pytest.raises(ValueError, match="at least 2 recording blocks"):
+    with pytest.raises(ValueError, match="at least 2 recordings .* LEFT, RIGHT, UP, DOWN, CENTER"):
         train.make_group_folds(labels, blocks)
 
 

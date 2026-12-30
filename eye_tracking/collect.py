@@ -26,7 +26,7 @@ from eye_tracking.model import LABELS, preprocess_eye_frame
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 USER_DB = REPO_ROOT / "data" / "gaze.db"
-PREVIEW_URL = "ws://localhost:8000/ws/esp32/preview"
+PREVIEW_URL = "ws://127.0.0.1:8000/ws/esp32/preview"
 TARGET = 80
 BATCH_COMMIT_INTERVAL = 1.0
 BATCH_COMMIT_SIZE = 20
