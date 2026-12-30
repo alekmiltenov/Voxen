@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createNextWords } from './nextWords.js'
-import { addWord, deleteWord, split, toWords, unique } from './text.js'
+import { addWord, deleteWord, split, toWords, typeKey, unique } from './text.js'
 
 const phrases = readFileSync(new URL('../../../phrases/common.txt', import.meta.url), 'utf8').trim().split(/\r?\n/)
 const nextWords = createNextWords(phrases)
@@ -56,4 +56,14 @@ test('learns words without punctuation and without the first capital letter', ()
   assert.deepEqual(toWords("I don't know - TV or book"), ['I', "don't", 'know', 'TV', 'or', 'book'])
   assert.deepEqual(toWords('TV on.'), ['TV', 'on'])
   assert.deepEqual(toWords(' ... '), [])
+})
+
+test('typing keys capitalizes sentences and attaches punctuation cleanly', () => {
+  assert.equal(typeKey('', 'h'), 'H')
+  assert.equal(typeKey('H', 'i'), 'Hi')
+  assert.equal(typeKey('I need water ', '?'), 'I need water? ')
+  assert.equal(typeKey('I need water? ', 'y'), 'I need water? Y')
+  assert.equal(typeKey('I ', ' '), 'I ')
+  assert.equal(typeKey('', ' '), '')
+  assert.equal(typeKey('don', "'"), "don'")
 })

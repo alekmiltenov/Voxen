@@ -57,5 +57,5 @@ export function useSuggestions(text, limit) {
     suggest(text, limit).then((next) => current && setAnswer({ ...next, text }))
     return () => (current = false)
   }, [text, limit])
-  return answer.text === text ? answer : { list: [], isBasic: answer.isBasic }
+  return answer.text === text ? { ...answer, loading: false } : { list: [], isBasic: answer.isBasic, loading: true }
 }
