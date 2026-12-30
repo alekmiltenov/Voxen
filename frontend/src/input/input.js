@@ -17,6 +17,7 @@ export const signal = createStore(true) // false while the chosen sensor is not 
 export const works = createStore(false) // whether the chosen input has done something since it was chosen
 
 const layers = []
+let isNew = false // another screen is on top since the last sample of the sensor
 let scanning = false
 let nextStep
 
@@ -44,9 +45,11 @@ function scanLater() {
 // The latest one gets all commands until it gives the input back by calling the returned function.
 export function takeInput(layer) {
   layers.push(layer)
+  isNew = true
   scanLater()
   return () => {
     layers.splice(layers.lastIndexOf(layer), 1)
+    isNew = true
     toTop('HERE')
   }
 }
@@ -81,12 +84,16 @@ function listenToSensor(mode) {
       signal.set(true)
       waitForSilence()
     }
+    if (isNew) engine.forget()
+    isNew = false
     const { command, progress } = engine(heard && !document.hidden ? direction : 'NONE', time)
     showProgress(progress)
     if (!command) return
     // The first command of a new input only shows that it works, see KeepMode.jsx.
-    if (settings.get().before && !works.get()) works.set(true)
-    else send(command)
+    if (settings.get().before && !works.get()) {
+      works.set(true)
+      engine.forget() // reading the question is not an answer yet, also if the middle selects
+    } else send(command)
   }
 
   function waitForSilence() {

@@ -73,9 +73,16 @@ export function createEngine(options) {
     return null
   }
 
-  return (direction, time) => {
+  function sample(direction, time) {
     clock += Math.min(time - (last ?? time), LONGEST_GAP_MS)
     last = time
     return { command: next(direction, clock), progress }
   }
+  // For a new screen: what is held since before was not meant for it, and has to be released first.
+  sample.forget = () => {
+    used = held
+    moved = false
+    progress = 0
+  }
+  return sample
 }

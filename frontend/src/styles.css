@@ -269,6 +269,8 @@ button[aria-pressed='true'] {
 
 .large-text .rows { flex: none; }
 
+.large-text .tile:has(.tile-detail) { min-height: 9rem; } /* room for the countdown, also on a phone */
+
 /* Where to look while the middle is measured. */
 .look-here {
   position: fixed;

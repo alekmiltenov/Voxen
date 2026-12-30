@@ -9,7 +9,7 @@ export function useServerSettings(path) {
   const [values, setValues] = useState(null)
   const [problem, setProblem] = useState('')
   useEffect(() => {
-    if (path && server) get(path).then(setValues).catch(() => setValues(null))
+    if (path && server) get(path).then((now) => (setValues(now), setProblem(''))).catch(() => setValues(null))
   }, [path, server])
 
   async function save(part) {

@@ -148,6 +148,28 @@ test('an alert that fails after its screen was left is still shown, also on a ph
   assert.equal(await text.evaluate((box) => box.scrollHeight <= box.clientHeight), true)
 })
 
+test('a failed alert is not closed by a direction that was held before it appeared', async () => {
+  const page = await open('emergency', { mode: 'head' })
+  let tilt, alert
+  await page.context().routeWebSocket(/ws\/head/, (socket) => (tilt = (command) => socket.send(JSON.stringify({ command }))))
+  await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
+  await page.context().route(/\/api\/emergency/, (route) => (alert = route))
+  await page.reload()
+  await page.clock.runFor(20000) // finds the server
+  await page.getByRole('button', { name: 'Send the alert' }).click()
+  await page.getByRole('button', { name: 'Back' }).click()
+  const progress = () => page.evaluate(() => Number(document.documentElement.style.getPropertyValue('--progress')))
+  const hold = async () => {
+    tilt('RIGHT')
+    await page.clock.runFor(100)
+  }
+  while (await progress() < 0.5) await hold()
+  await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
+  await page.locator('.large-text').waitFor()
+  for (let i = 0; i < 25; i++) await hold()
+  assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /NOT sent/)
+})
+
 test('no sentence covers an alert that may have failed', async () => {
   const page = await open('emergency')
   await page.evaluate(() => (speechSynthesis.getVoices = () => []))
@@ -215,6 +237,14 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
       assert.equal(await input(page), 'Settings. Input: One switch')
     })
   }
+
+  test('a finger on "No, go back" goes back, also when the switch is tried instead of the head', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).tap()
+    await page.getByRole('button', { name: 'No, go back' }).tap()
+    await page.locator('.large-text').waitFor({ state: 'detached', timeout: 2000 })
+    assert.equal(await input(page), 'Settings. Input: Head tilt')
+  })
 
   test('one that works can be kept', async () => {
     const page = await open('settings/control')
