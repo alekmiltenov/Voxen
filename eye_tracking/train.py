@@ -130,7 +130,7 @@ def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     for db_path, needs_prepare in sources:
         imgs, lbls, blks = load_frames(db_path, prepare=needs_prepare, block_offset=next_block)
         if not imgs:
-            continue
+            raise ValueError(f"There are no pictures in {db_path}. Record some first, or delete the file.")
         all_imgs.extend(imgs)
         all_labels.extend(lbls)
         all_blocks.extend(blks)

@@ -87,9 +87,15 @@ def get_counts(conn: sqlite3.Connection) -> dict[int, int]:
     return {int(label): int(count) for label, count in rows}
 
 
+def enlarge(bgr: np.ndarray) -> np.ndarray:
+    """The camera's picture is only 176 pixels wide, too small for the text on it."""
+    scale = max(1, round(640 / bgr.shape[1]))
+    return cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+
+
 def draw(bgr: np.ndarray, cnt: dict[int, int], banner: str, banner_ts: float) -> np.ndarray:
-    h, w = bgr.shape[:2]
-    out = bgr.copy()
+    out = enlarge(bgr)
+    h, w = out.shape[:2]
     step = max(1, (w - 16) // len(LABELS))
 
     for label, name in LABELS.items():

@@ -9,7 +9,7 @@ Press q to quit.
 import cv2
 import numpy as np
 
-from eye_tracking.collect import PREVIEW_URL, preview_frames
+from eye_tracking.collect import PREVIEW_URL, enlarge, preview_frames
 from eye_tracking.model import LABELS, load_model, predict
 
 LABEL_COLORS = {
@@ -22,7 +22,7 @@ LABEL_COLORS = {
 
 
 def draw(bgr: np.ndarray, label: int, confidence: float) -> np.ndarray:
-    out = bgr.copy()
+    out = enlarge(bgr)
     h, w = out.shape[:2]
     color = LABEL_COLORS[label]
     text = f"{LABELS[label]}  {confidence * 100:.1f}%"

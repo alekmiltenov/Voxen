@@ -37,13 +37,15 @@ Delete both files to go back to the model that comes with Voxen.
 | Tested on | All pictures | Left | Right | Up | Down | Center |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Recordings it has not seen (39 recordings, 5 rounds) | **98.1%** | 100% | 100% | 99.2% | 90.4% | 99.1% |
-| The second half of the session, trained on the first, and the other way round | **97.2%** | 100% | 100% | 99.2% | 83.0% | 100% |
+| One half of the session, trained on the other half, both ways | **97.2%** | 100% | 100% | 99.2% | 83.0% | 100% |
 
 These numbers are for the person in the pictures: 2,214 pictures of one eye, made in one sitting of 15 minutes. They say
 nothing about other people, another day, or a camera that has moved.
 
 How much the own recordings matter shows a stand-in for another eye: the same pictures, mirrored. The model that comes with
-Voxen recognizes only 53% of them. After learning from 461 of them it recognizes 98.7% of those it has not seen.
+Voxen recognizes 57% of them. When it also learns from one short recording of that eye for each direction, it recognizes all
+461 pictures of a second one (the originals of these pictures were not used for the training). A real other eye is harder:
+the mirrored one was recorded in the same sitting, with the same camera and light.
 
 **Down is the weakest direction.** Seen from the front, looking down lowers the eyelid almost like a blink. The model has no
 class for blinks, so one can look like a short "down". Voxen waits until several pictures agree before it believes a

@@ -1,6 +1,7 @@
 """Fast tests for eye_tracking: grouping, single preprocessing, model interface, and drawing."""
 
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -110,7 +111,15 @@ def test_load_frames_splits_blocks_on_pause_and_label_change(tmp_path):
     assert blocks == [0, 0, 1, 2]
 
 
-def test_shipped_model_loads_and_predict_returns_valid_label_and_probability():
+def test_without_pictures_the_shipped_model_is_not_trained_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "USER_DB", tmp_path / "gaze.db")
+    collect.init_db(train.USER_DB).close()
+    with pytest.raises(ValueError, match="no pictures in .*gaze.db"):
+        train.load_all_data()
+
+
+def test_shipped_model_loads_and_predict_returns_valid_label_and_probability(tmp_path, monkeypatch):
+    monkeypatch.setattr(model, "OWN_MODEL_PATH", tmp_path / "none.pt")
     assert model.MODEL_PATH.exists()
     state = torch.load(model.MODEL_PATH, map_location="cpu", weights_only=True)
     assert isinstance(state, dict) and state
@@ -126,18 +135,13 @@ def test_shipped_model_loads_and_predict_returns_valid_label_and_probability():
     assert 0.0 <= confidence <= 1.0
 
 
-def test_collect_and_predict_draw_without_windows():
-    frame = np.zeros((240, 320, 3), dtype=np.uint8)
-
-    collected = collect.draw(frame, {1: 10, 2: 85}, "saved LEFT", 0.0)
-    assert collected.shape == frame.shape
-    assert collected.dtype == np.uint8
-    assert not np.array_equal(collected, frame)
-
-    predicted = live_predict.draw(frame, 3, 0.82)
-    assert predicted.shape == frame.shape
-    assert predicted.dtype == np.uint8
-    assert not np.array_equal(predicted, frame)
+@pytest.mark.parametrize("size", [(144, 176, 3), (64, 64, 3), (480, 640, 3)])  # headset, simulator, large
+def test_the_text_on_the_picture_fits(size):
+    black = np.zeros(size, dtype=np.uint8)
+    counts = dict.fromkeys(model.LABELS, 100)
+    for drawn in (collect.draw(black, counts, "saved CENTER", time.time()), live_predict.draw(black, 5, 0.9)):
+        assert drawn.any()
+        assert not drawn[:, -5:].any()
 
 
 def test_collect_db_helpers_roundtrip(tmp_path):
