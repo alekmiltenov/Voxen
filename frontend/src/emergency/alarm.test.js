@@ -1,0 +1,175 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setImmediate } from 'node:timers/promises'
+import { createAlarm, requestSms } from './alarm.js'
+
+const failed = { text: 'SMS was NOT sent', why: 'no credit' }
+const sent = { isSent: true, text: 'SMS delivered' }
+
+// An alarm that was just started. answers: what is known after each request.
+function begin(t, answers = [sent], isSelecting = () => false) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  let requests = 0
+  const alarm = createAlarm({ requestSms: async () => answers[requests++], isSelecting })
+  alarm.start()
+  return {
+    alarm,
+    requests: () => requests,
+    async pass(ms) {
+      for (let passed = 0; passed < ms; passed += 100) {
+        t.mock.timers.tick(100)
+        await setImmediate() // for the answers
+      }
+    },
+  }
+}
+
+test('Cancel works for five seconds, and then nothing is sent', async (t) => {
+  for (const seconds of [1, 3, 5.9]) {
+    const { alarm, requests, pass } = begin(t)
+    assert.deepEqual(alarm.get(), { step: 'countdown', left: 5, isLoud: true })
+    await pass(seconds * 1000)
+    alarm.close()
+    assert.equal(alarm.get(), null)
+    await pass(20000)
+    assert.equal(requests(), 0)
+    t.mock.timers.reset()
+  }
+})
+
+test('one press does one thing, also if the hand shakes', async (t) => {
+  const { alarm, pass } = begin(t)
+  await pass(900)
+  alarm.close()
+  assert.equal(alarm.get().step, 'countdown', 'the press that chose Emergency does not cancel it')
+  await pass(1000)
+  alarm.close()
+  await pass(900)
+  alarm.start()
+  assert.equal(alarm.get(), null, 'the press that cancelled does not call again')
+})
+
+test('a selection that began right after a change does not count', async (t) => {
+  let isSelecting = true
+  const { alarm, pass } = begin(t, [sent], () => isSelecting)
+  await pass(2000)
+  alarm.close()
+  assert.equal(alarm.get().step, 'countdown')
+  isSelecting = false
+  await pass(200)
+  alarm.close()
+  assert.equal(alarm.get(), null)
+})
+
+test('the SMS is requested once, and the result stays until somebody closes it', async (t) => {
+  const { alarm, requests, pass } = begin(t)
+  await pass(5900)
+  assert.deepEqual([alarm.get().left, requests()], [1, 0])
+  await pass(100)
+  assert.deepEqual(alarm.get(), { step: 'done', isLoud: true, ...sent })
+  await pass(3600000)
+  assert.deepEqual([alarm.get().step, requests()], ['done', 1])
+  alarm.close()
+  assert.equal(alarm.get(), null)
+})
+
+test('nobody can leave before the answer, and a failure can be tried again', async (t) => {
+  const { alarm, requests, pass } = begin(t, [failed, new Promise(() => {})])
+  await pass(6000)
+  assert.deepEqual(alarm.get(), { step: 'done', isLoud: true, ...failed })
+  await pass(1000)
+  alarm.tryAgain()
+  await pass(5000)
+  assert.deepEqual([alarm.get(), requests()], [{ step: 'sending', isLoud: true }, 2])
+  alarm.close()
+  alarm.tryAgain()
+  assert.deepEqual([alarm.get().step, requests()], ['sending', 2])
+})
+
+test('the siren goes on until it is stopped, also through the next steps', async (t) => {
+  const { alarm, pass } = begin(t, [failed, failed])
+  await pass(8000)
+  alarm.toggleSiren()
+  assert.equal(alarm.get().isLoud, false)
+  await pass(1000)
+  alarm.tryAgain()
+  await pass(1000)
+  assert.deepEqual(alarm.get(), { step: 'done', isLoud: false, ...failed })
+})
+
+test('whoever began to select Cancel in time may finish', async (t) => {
+  let isSelecting = false
+  const { alarm, requests, pass } = begin(t, [sent], () => isSelecting)
+  await pass(5500)
+  isSelecting = true
+  await pass(3000)
+  assert.equal(requests(), 0)
+  alarm.close()
+  assert.equal(alarm.get(), null)
+})
+
+test('a signal that never rests cannot keep the SMS from going out', async (t) => {
+  const { requests, pass } = begin(t, [sent], () => true)
+  await pass(11000)
+  assert.equal(requests(), 1)
+})
+
+test('after the computer was asleep there are five seconds again', async (t) => {
+  const { alarm, requests, pass } = begin(t)
+  await pass(5500)
+  t.mock.timers.tick(3600000)
+  assert.deepEqual([alarm.get().left, requests()], [5, 0])
+  await pass(4900)
+  assert.equal(requests(), 0)
+  await pass(100)
+  assert.equal(requests(), 1)
+})
+
+test('after a reload nothing starts, and nothing false is said', async (t) => {
+  let saved = null
+  const value = { getItem: () => saved, setItem: (_, text) => (saved = text) }
+  Object.defineProperty(globalThis, 'sessionStorage', { value, configurable: true })
+  t.after(() => delete globalThis.sessionStorage)
+  const reload = () => createAlarm({}).get()
+  assert.equal(reload(), null)
+
+  const { alarm, pass } = begin(t)
+  assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'SMS was NOT sent', undefined])
+  saved = JSON.stringify({ step: 'sending', isLoud: true })
+  assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'Nobody knows whether the SMS went out', undefined])
+  await pass(6000)
+  assert.deepEqual(reload(), { step: 'done', isLoud: false, ...sent })
+  await pass(1000)
+  alarm.close()
+  assert.equal(reload(), null)
+})
+
+test('only a clear answer counts', async (t) => {
+  const NOT_SENT = 'SMS was NOT sent'
+  const NOBODY_KNOWS = 'Nobody knows whether the SMS went out'
+  const server = { store: 'sqlite' }
+  let health, answer, asked
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    asked = path
+    const [status, body] = path === 'api/health' ? [200, health] : answer
+    if (!body) throw new TypeError('Failed to fetch')
+    return Response.json(body, { status })
+  })
+  for (const [text, isSent, ...given] of [
+    ['SMS delivered', true, server, [200, { message: 'SMS delivered' }]],
+    [NOT_SENT, undefined, server, [502, { detail: 'no credit' }]],
+    [NOT_SENT, undefined, server, [403, { detail: 'Access denied.' }]],
+    [NOBODY_KNOWS, undefined, server, [504, { detail: 'Twilio did not answer.' }]],
+    [NOBODY_KNOWS, undefined, server, [500, { detail: 'The server could not finish the request.' }]],
+    [NOBODY_KNOWS, undefined, server, [200, {}]],
+    [NOBODY_KNOWS, undefined, server, []], // the connection broke
+  ]) {
+    [health, answer] = given
+    const known = await requestSms()
+    assert.deepEqual([known.text, known.isSent, asked], [text, isSent, 'api/emergency'], JSON.stringify(answer))
+  }
+  for (health of [undefined, { demo: true }]) {
+    assert.equal((await requestSms()).text, NOT_SENT)
+    assert.equal(asked, 'api/health', 'and certainly not, because nobody was asked')
+  }
+})

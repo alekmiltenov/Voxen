@@ -1,6 +1,9 @@
 from types import SimpleNamespace
 
 import pytest
+import requests
+from twilio.base.exceptions import TwilioRestException
+from urllib3.exceptions import MaxRetryError, NameResolutionError, ProtocolError
 
 from backend import sms
 
@@ -71,10 +74,31 @@ def test_a_silent_twilio_does_not_keep_the_person_waiting(twilio):
 
 
 def test_a_refused_message_gives_the_reason_without_account_details(twilio):
-    refused = RuntimeError("POST /Accounts/AC-secret/Messages")
-    refused.msg, refused.code = "The number is not valid", 21211
-    result = twilio(refused)
-    assert not result["success"] and result["error"] == "The number is not valid"
+    url = "/Accounts/AC-secret/Messages"
+    result = twilio(TwilioRestException(400, url, "The number is not valid", 21211))
+    assert result["success"] is False and result["error"] == "The number is not valid"
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [
+        requests.ReadTimeout("private"),
+        requests.ConnectionError(ProtocolError("Connection aborted.")),
+        TwilioRestException(503, "/Accounts/AC-secret/Messages", "Unavailable"),
+    ],
+)
+def test_a_lost_answer_is_never_called_not_sent(twilio, lost):
+    result = twilio(lost)
+    assert result["success"] is None
+    assert result["error"] == (
+        "Twilio did not answer. Nobody knows whether the SMS went out."
+    )
+
+
+def test_without_internet_it_is_certain_that_nothing_went_out(twilio):
+    no_internet = NameResolutionError("api.twilio.com", None, OSError())
+    result = twilio(requests.ConnectionError(MaxRetryError(None, "/", no_internet)))
+    assert result["success"] is False and "could not be reached" in result["error"]
 
 
 def test_without_twilio_nothing_is_sent(monkeypatch):

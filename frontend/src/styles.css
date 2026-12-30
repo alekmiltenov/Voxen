@@ -10,6 +10,7 @@
   --amber-fill: #ffd43b40; /* the same, and the text on it stays readable */
   --danger: #ff6b5e; /* only for emergencies */
   --danger-surface: #42130f;
+  --alarm: #a31208;
   --good: #63e6a5;
 
   --small: max(18px, 1.125rem);
@@ -112,9 +113,6 @@ button[aria-pressed='true'] {
 [data-ring] button[data-here='item'][aria-pressed='true']::before { background: var(--amber); }
 
 [data-ring] button[data-here='item'] .tile-detail { color: inherit; } /* readable on the fill */
-
-/* The old pages show the name of a body part only where the mouse is. */
-.legacy [data-here] span { opacity: 1 !important; }
 
 /* Screens fill the window. Only a phone, or the settings, may be longer. */
 .screen {
@@ -247,6 +245,85 @@ button[aria-pressed='true'] {
 
 .actions { display: grid; flex: none; }
 
+/* A person beside the question and the answers. */
+.pain {
+  display: grid;
+  flex: 1;
+  grid-template: auto minmax(0, 1fr) / 15rem minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+@media (orientation: portrait) {
+  .pain { grid-template-columns: 18rem minmax(0, 1fr); }
+}
+
+.body {
+  position: relative;
+  display: flex;
+  grid-row: span 2;
+  justify-content: space-between;
+  font-size: var(--small);
+  color: var(--secondary);
+}
+
+.body svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+
+.body path {
+  color: #5a606c;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.body path[data-mark='chosen'] { color: var(--text); }
+
+[data-ring] .body path[data-mark='here'] { color: var(--amber); }
+
+.body .face,
+.body .spine { color: var(--background); }
+
+.body .face { stroke-width: 5; }
+
+.body .spine { stroke-dasharray: 0 15; }
+
+/* A conversation that always shows its end. The older messages can be scrolled to. */
+.chat {
+  display: flex;
+  flex-direction: column-reverse;
+  flex-grow: 1;
+  height: 0;
+  min-height: 12rem;
+  overflow-y: auto;
+  mask: linear-gradient(transparent, #000 1.5rem);
+}
+
+.chat div { display: grid; gap: 0.8rem; justify-items: start; }
+
+.chat p {
+  max-width: 85%;
+  font-size: max(18px, 2rem);
+  line-height: 1.25;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.chat p[data-role] {
+  padding: 0.7rem 1.2rem;
+  color: var(--text);
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+
+.chat p[data-role='user'] { justify-self: end; background: var(--line); }
+
+.chat + .rows { flex: none; grid-auto-rows: 7rem; }
+
 :root:has(.large-text) { overflow: hidden; }
 
 .large-text {
@@ -263,11 +340,34 @@ button[aria-pressed='true'] {
   background: var(--background);
 }
 
-.large-text > p:first-child { font-size: var(--label); font-weight: 400; color: var(--secondary); overflow-wrap: anywhere; }
+.large-text > p:not(.fit-text) { font-size: var(--label); font-weight: 400; color: var(--secondary); overflow-wrap: anywhere; }
 
 .large-text .fit-text { flex: 1; height: auto; min-height: 0; text-align: center; }
 
 .large-text .rows { flex: none; }
+
+.alarm {
+  --message: 9rem;
+  --label: 2.5rem;
+
+  text-align: center;
+  background: var(--alarm);
+}
+
+.alarm-news {
+  display: grid;
+  gap: 0.5rem;
+  padding-bottom: 1rem;
+  font-size: max(18px, 2rem);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.alarm-news p:first-child { font-size: 4rem; line-height: 1.1; }
+
+.alarm .rows { grid-auto-rows: 9rem; }
+
+.alarm .rows:has(.row + .row) { grid-auto-rows: var(--target); } /* below each other, on a phone */
 
 /* Where to look while the middle is measured. */
 .look-here {
@@ -464,6 +564,11 @@ button[aria-pressed='true'] {
   .phrase-toolbar-buttons .tile-face { flex-direction: column; gap: 0.2rem; padding: 0.3rem; }
   .phrase-toolbar-buttons .tile-icon { width: 1.4rem; height: 1.4rem; }
   .icon-button { padding: 0 0.4rem; }
+  .pain { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .pain .message { grid-column: 1 / -1; }
+  .pain .tile-face { flex-direction: column; gap: 0.2rem; }
+  .body { grid-row: 2; }
+  .body svg { top: 2rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

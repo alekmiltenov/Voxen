@@ -1,0 +1,60 @@
+import { hush, speak } from '../talk/speak.js'
+
+const EVERY_MS = 7000
+const WORDS_S = 3 // the voices need up to 2.4 seconds, and start a little late
+
+// A tone, and a slow one that moves it up and down. The browser plays them by itself, also while the page is busy.
+function createSiren() {
+  const audio = new AudioContext()
+  const tone = new OscillatorNode(audio, { type: 'square', frequency: 1200 })
+  const sweep = new OscillatorNode(audio, { frequency: 2 })
+  const width = new GainNode(audio, { gain: 500 })
+  const volume = new GainNode(audio)
+  sweep.connect(width).connect(tone.frequency)
+  tone.connect(volume).connect(audio.destination)
+  sweep.start()
+  tone.start()
+  return { audio, volume: volume.gain }
+}
+
+// Siren and voice call for help, as loud as the app can, until the returned function is called.
+// onSilent(why) is called when they cannot be heard, and with '' when they can again.
+export function startSiren(onSilent) {
+  const problem = { siren: '', voice: '' }
+  function tell(news) {
+    Object.assign(problem, news)
+    onSilent(problem.siren || problem.voice)
+  }
+
+  let siren
+  try {
+    siren = createSiren()
+  } catch {
+    tell({ siren: 'This browser has no siren' })
+  }
+
+  // Browsers stay silent until the first click or key, and who controls Voxen with the eyes does neither.
+  const wake = () => siren?.audio.resume()
+  const check = () => tell(siren.audio.state === 'running' ? { siren: '', voice: '' } : { siren: 'The browser stays silent until the first click or key' })
+  if (siren) siren.audio.onstatechange = check
+  const checkLater = siren && setTimeout(check, 500)
+  for (const event of ['pointerup', 'keyup']) addEventListener(event, wake)
+
+  let nextCall = setTimeout(call, 1000)
+  function call() {
+    // Next to the siren nobody would understand the words, so it steps back for them.
+    siren?.volume.setValueAtTime(0.03, siren.audio.currentTime)
+    siren?.volume.setValueAtTime(1, siren.audio.currentTime + WORDS_S)
+    speak('Help! I need help!', (why) => tell({ voice: why }))
+    nextCall = setTimeout(call, EVERY_MS)
+  }
+
+  return () => {
+    clearTimeout(nextCall)
+    clearTimeout(checkLater)
+    for (const event of ['pointerup', 'keyup']) removeEventListener(event, wake)
+    if (siren) siren.audio.onstatechange = null
+    siren?.audio.close()
+    hush()
+  }
+}

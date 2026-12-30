@@ -1,11 +1,12 @@
-import { useEffect } from 'react'
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Activity, useEffect } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { KeepMode } from './components/KeepMode.jsx'
 import { LargeText } from './components/LargeText.jsx'
+import { Alarm } from './emergency/Alarm.jsx'
+import { alarm } from './emergency/alarm.js'
 import { startInput } from './input/input.js'
 import { centering, guide } from './input/webcam.js'
-import { Legacy } from './legacy/Legacy.jsx'
-import AIChat from './pages/AIChat.jsx'
+import AIChat, { WriteToAI } from './pages/AIChat.jsx'
 import Emergency from './pages/Emergency.jsx'
 import FoodAndDrink from './pages/FoodAndDrink.jsx'
 import Home from './pages/Home.jsx'
@@ -24,29 +25,33 @@ export default function App() {
   const toRead = useStore(unsaid)
   const training = useStore(guide)
   const isCentering = useStore(centering)
+  const isAlarm = !!useStore(alarm)
   useEffect(() => startInput(mode), [mode])
 
+  // During an alarm the screen below stands still, and afterwards it goes on where it was.
   return (
     <>
       <div inert={!!(toRead || training || before)}>
-        <HashRouter>
+        <Activity mode={isAlarm ? 'hidden' : 'visible'}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/speak" element={<Speak />} />
             <Route path="/phrases" element={<Phrases />} />
             <Route path="/keyboard" element={<Keyboard />} />
-            <Route path="/pain" element={<Legacy><Pain /></Legacy>} />
-            <Route path="/ai-chat" element={<Legacy><AIChat /></Legacy>} />
+            <Route path="/pain/:part?" element={<Pain />} />
+            <Route path="/ai-chat" element={<AIChat />} />
+            <Route path="/ai-chat/write" element={<WriteToAI />} />
             <Route path="/food-and-drink" element={<FoodAndDrink />} />
             <Route path="/emergency" element={<Emergency />} />
             <Route path="/settings/:section?" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </HashRouter>
+        </Activity>
       </div>
       {training ? <Guide start={training} /> : before && <KeepMode />}
-      {toRead && <LargeText {...toRead} />}
+      {toRead && !isAlarm && <LargeText {...toRead} />}
       {!training && isCentering && <p className="look-here">Look here</p>}
+      {isAlarm && <Alarm />}
     </>
   )
 }

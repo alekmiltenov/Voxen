@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { alarm } from '../emergency/alarm.js'
 import { useSettings } from '../settings.js'
 import { useGridNav } from './useGridNav.js'
 
@@ -15,7 +16,7 @@ export function useScreen(rows, { back = '/', start = rows[0]?.[0]?.id, isHome =
   const open = (path) => () => navigate(path, { replace: pathname.startsWith(path) })
   const { mode, ...values } = useSettings()
   const openSettings = open(values[mode]?.points ? '/settings/calibration' : '/settings')
-  const header = [{ id: 'back', run: goBack }, { id: 'settings', run: openSettings }, { id: 'help', run: open('/emergency') }]
+  const header = [{ id: 'back', run: goBack }, { id: 'settings', run: openSettings }, { id: 'help', run: alarm.start }]
   const nav = useGridNav(isHome ? rows : [header, ...rows], { start, onBack: isHome ? undefined : goBack })
   return { ...nav, isHome, openSettings }
 }
