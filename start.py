@@ -56,6 +56,8 @@ def main():
             "--host",
             "0.0.0.0",
             "--no-proxy-headers",
+            "--timeout-graceful-shutdown",
+            "2",
         ],
         cwd=ROOT,
     )

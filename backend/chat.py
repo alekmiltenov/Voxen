@@ -36,7 +36,9 @@ def chat(request: Request, body: Conversation):
     messages = [
         {
             "role": "system",
-            "content": "Answer clearly in one or two short sentences. Suggest 3 or 4 different replies the user might give you, each at most 6 words.",
+            "content": "You talk with a person who cannot speak and writes with their eyes, "
+            "their head or one switch. Answer in one or two short, clear sentences. Also suggest "
+            "3 or 4 different things the person might want to say to you next, each at most 6 words.",
         }
     ]
     messages.extend(
@@ -63,8 +65,8 @@ def chat(request: Request, body: Conversation):
         answer.suggestions = [
             " ".join(s.split()[:6]) for s in answer.suggestions if s.strip()
         ][:4]
-        if not answer.reply.strip() or len(answer.suggestions) < 3:
-            raise ValueError("Incomplete chat response")
+        if not answer.reply.strip():
+            raise ValueError("Empty chat reply")
         return answer
     except Exception:
         logging.getLogger(__name__).exception("Groq chat failed")

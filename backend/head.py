@@ -31,7 +31,8 @@ class Head(Sensor):
     def __init__(self, config):
         super().__init__()
         self.settings = Settings(**config.get("head", {}))
-        self.neutral = config.get("neutral", [0, 0])
+        x, y = config.get("neutral", (0, 0))
+        self.neutral = float(x), float(y)
         self.samples = deque(maxlen=4096)
         self.filtered = None
         self.command = None
@@ -114,9 +115,9 @@ async def recenter(request: Request):
         raise HTTPException(
             409, "No recent head sample. Connect the head sensor and try again."
         )
-    x, y = head.neutral = [
+    x, y = head.neutral = tuple(
         sum(row[i] for row in samples) / len(samples) for i in (1, 2)
-    ]
+    )
     head.reset()
     save(request.app.state)
     return {"x": x, "y": y}

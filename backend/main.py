@@ -18,6 +18,7 @@ from backend.store import DATA, Store
 
 ROOT = DATA.parent
 SENSORS = {"/ws/esp32/imu", "/ws/esp32/camera"}
+VITE = {"http://localhost:5173", "http://127.0.0.1:5173", "http://[::1]:5173"}
 
 
 @asynccontextmanager
@@ -26,12 +27,16 @@ async def lifespan(app):
     os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
     os.environ.setdefault("OMP_NUM_THREADS", "4")
     state = app.state
-    try:
-        config = json.loads((DATA / "settings.json").read_text())
-    except FileNotFoundError:
-        config = {}
-    state.head = head.Head(config)
-    state.camera = gaze.Camera(config)
+    state.head, state.camera = head.Head({}), gaze.Camera({})
+    saved = DATA / "settings.json"
+    if saved.exists():
+        try:
+            config = json.loads(saved.read_text())
+            state.head, state.camera = head.Head(config), gaze.Camera(config)
+        except Exception:  # A damaged file must not keep a person from speaking.
+            logging.getLogger(__name__).exception(
+                "Could not read data/settings.json. Using the default settings."
+            )
     state.chat = None
     state.model = None
     state.suggestions = "loading"
@@ -59,37 +64,25 @@ def loopback(host):
 
 
 def allowed(scope):
+    """Sensors may connect from the network, everything else only from Voxen's own pages."""
     headers = Headers(scope=scope)
-    if len(headers.getlist("host")) != 1 or len(headers.getlist("origin")) > 1:
-        return False
-    host = headers["host"].lower()
-    sensor = scope["type"] == "websocket" and scope["path"] in SENSORS
-    remote = sensor or os.getenv("VOXEN_ALLOW_LAN") == "1"
+    origin = headers.get("origin", "").lower()
+    if scope["type"] == "websocket" and scope["path"] in SENSORS:
+        # The ESP32 library calls itself file://. A website always sends its own address.
+        return origin in ("", "file://")
+    host = headers.get("host", "").lower()
     try:
-        url = urlsplit("//" + host)
-        if (
-            url.username is not None
-            or url.path
-            or url.query
-            or url.fragment
-            or not url.hostname
-        ):
-            return False
-        local = url.hostname == "localhost" or loopback(url.hostname)
-        if not remote and not (
-            local and scope["client"] and loopback(scope["client"][0])
-        ):
-            return False
-        if "origin" not in headers:
-            return True
-        origin = headers["origin"].lower()
-        return origin in ("http://" + host, "https://" + host) or (
-            local
-            and origin
-            in ("http://localhost:5173", "http://127.0.0.1:5173", "http://[::1]:5173")
-        )
-    except ValueError:
+        name = urlsplit("//" + host).hostname or ""
+        # Any other name raises ValueError. A website can point its own name at this computer.
+        local = name == "localhost" or loopback(name)
+        here = local and loopback(scope["client"][0])
+    except (TypeError, ValueError):
         return False
+    if not here and os.getenv("VOXEN_ALLOW_LAN") != "1":
+        return False
+    return origin in ("", "http://" + host, "https://" + host) or (
+        local and origin in VITE
+    )
 
 
 class Network:

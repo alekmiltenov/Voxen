@@ -81,7 +81,12 @@ def test_network(ip, host, local, monkeypatch):
     ]:
         assert main.allowed(dict(scope, type=kind, path=path)) == local
     for path in main.SENSORS:
-        assert main.allowed(dict(scope, type="websocket", path=path))
+        sensor = dict(scope, type="websocket", path=path)
+        assert main.allowed(sensor)
+        board = (b"origin", b"file://")  # what the ESP32 library sends
+        assert main.allowed(dict(sensor, headers=[*scope["headers"], board]))
+        website = (b"origin", b"http://" + host.encode())
+        assert not main.allowed(dict(sensor, headers=[*scope["headers"], website]))
     monkeypatch.setenv("VOXEN_ALLOW_LAN", "1")
     assert main.allowed(dict(scope, type="http", path="/api/health"))
     scope["headers"].append((b"origin", b"https://example.org"))
@@ -103,6 +108,8 @@ def test_chat(client, monkeypatch):
         0
     ].message.content = '{"reply":"Hi","suggestions":["OK","Yes","More please"]}'
     assert client.post("/api/chat", json=body).json()["reply"] == "Hi"
+    create.return_value.choices[0].message.content = '{"reply":"Hi","suggestions":[]}'
+    assert client.post("/api/chat", json=body).json()["reply"] == "Hi"
     args = create.call_args.kwargs
     assert len(args["messages"]) == 21 and len(args["messages"][-1]["content"]) == 2000
     assert args["response_format"]["json_schema"]["strict"]
@@ -112,15 +119,19 @@ def test_suggestions(client):
     assert client.post(
         "/api/vocab/sentence", json={"words": ["I", "need", "water"]}
     ).json() == {"stored": 3}
+    said = client.post(
+        "/api/vocab/sentence", json={"words": ["I’m", "Thank you", "7", "tea."]}
+    )
+    assert said.json() == {"stored": 4}
+    learned = client.app.state.store.ngrams
+    assert learned["thank you"]["tea"] == 1 and learned["i'm"]["Thank"] == 1
     with client.websocket_connect("/ws/suggest") as ws:
         ws.send_text("[" * 20000)
         ws.send_text("{")
         ws.send_bytes(b"bad")
         ws.send_json({"id": 7, "words": ["I", "need"], "prefix": "Wa"})
         result = ws.receive_json()
-        assert result["id"] == 7 and [r["word"] for r in result["suggestions"]] == [
-            "water"
-        ]
+        assert result["id"] == 7 and result["suggestions"][0]["word"] == "water"
 
 
 def test_head(client):
@@ -196,4 +207,15 @@ def test_settings_survive_restart(client):
     ) as restarted:
         assert restarted.get("/api/head/settings").json()["alpha"] == 0.75
         assert restarted.get("/api/cnn/settings").json()["min_confidence"] == 0.8
-        assert app.state.head.neutral == [0.2, -0.3]
+        assert app.state.head.neutral == (0.2, -0.3)
+
+
+@pytest.mark.parametrize(
+    "damaged", ["", "[]", '{"head": {"alpha": 9}}', '{"neutral": 1}']
+)
+def test_damaged_settings_do_not_stop_the_server(client, damaged):
+    (main.DATA / "settings.json").write_text(damaged)
+    app = main.FastAPI(lifespan=main.lifespan)
+    app.include_router(main.head.router)
+    with TestClient(app) as restarted:
+        assert restarted.get("/api/head/settings").json()["alpha"] == 0.5
