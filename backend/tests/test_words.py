@@ -1,4 +1,5 @@
 import os
+import sqlite3
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
@@ -109,17 +110,24 @@ def test_words_of_older_versions_count_on(store):
 def test_a_file_that_cannot_be_used_does_not_stop_voxen(store, monkeypatch, tmp_path):
     damaged = tmp_path / "damaged.db"
     damaged.write_text("not a database, but maybe someone can repair it")
-    locked = tmp_path / "words.db"  # made by the store above
-    os.chmod(locked, 0o400)
-    for path in (damaged, locked, tmp_path):
+    store.learn(["Hello"])
+    good = tmp_path / "words.db"  # made by the store above
+    strange = tmp_path / "strange.db"
+    strange.write_bytes(good.read_bytes())
+    with sqlite3.connect(strange) as db:
+        db.execute("UPDATE counts SET last_used = NULL")
+    db.close()
+    before = {path: path.read_bytes() for path in (damaged, strange, good)}
+    os.chmod(good, 0o400)
+    for path in (*before, tmp_path):
         monkeypatch.setenv("VOXEN_DB", str(path))
         words = Store()
-        assert words.kind == "memory"
+        assert words.kind == "memory" and not words.vocab
         words.learn(["I", "need"])
         assert words.ngrams["i"]["need"] == 1
         words.connection.close()
-    os.chmod(locked, 0o600)
-    assert damaged.read_text().startswith("not a database")
+    os.chmod(good, 0o600)
+    assert all(path.read_bytes() == content for path, content in before.items())
 
 
 def test_mongo(store, monkeypatch, caplog):

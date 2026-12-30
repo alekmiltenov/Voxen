@@ -1,3 +1,4 @@
+import io
 import os
 from unittest.mock import MagicMock
 
@@ -64,10 +65,9 @@ def test_browser_opens_once_after_health(monkeypatch):
     proc.poll.side_effect = [None, None, None, 0]
     proc.wait.return_value = 0
     monkeypatch.setattr(start.subprocess, "Popen", lambda *a, **k: proc)
-    response = MagicMock()
-    response.__enter__.return_value.status = 200
     local = MagicMock()
-    local.open.side_effect = [OSError(), OSError(), response]
+    another = io.BytesIO(b"<h1>Another program</h1>")
+    local.open.side_effect = [OSError(), another, io.BytesIO(b'{"suggestions": ""}')]
     monkeypatch.setattr(start, "LOCAL", local)
     browser = MagicMock()
     monkeypatch.setattr(start.webbrowser, "open", browser)
