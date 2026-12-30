@@ -2,7 +2,7 @@
 Live prediction from Pi stream.
 
 Run:
-    python predict.py
+    python -m eye_tracking.predict
 
 Shows live feed with predicted gaze label + confidence overlaid.
 Press q to quit.
@@ -10,13 +10,8 @@ Press q to quit.
 
 import os
 import cv2
-import torch
-import numpy as np
-from stream_client import frames
-from eye_tracking import EyeTrackCNN, LABELS, preprocess_eye_frame
-
-MODEL_PATH = os.path.join(os.path.dirname(__file__), "model.pt")
-DEVICE     = "cuda" if torch.cuda.is_available() else "cpu"
+from eye_tracking.stream_client import frames
+from eye_tracking.model import LABELS, MODEL_PATH, load_model, predict
 
 LABEL_COLORS = {
     1: (0,   140, 255),  # LEFT   — orange
@@ -25,24 +20,6 @@ LABEL_COLORS = {
     4: (0,    80, 255),  # DOWN   — red
     5: (180,   0, 255),  # CENTER — purple
 }
-
-
-def load_model():
-    model = EyeTrackCNN().to(DEVICE)
-    model.load_state_dict(torch.load(MODEL_PATH, map_location=DEVICE))
-    model.eval()
-    return model
-
-
-def predict(model, bgr):
-    gray64 = preprocess_eye_frame(bgr)
-    t = torch.tensor(gray64 / 255.0, dtype=torch.float32).unsqueeze(0).unsqueeze(0).to(DEVICE)
-    with torch.no_grad():
-        probs = model(t)[0]  # (5,)
-    idx        = probs.argmax().item()
-    label      = idx + 1          # model outputs 0–4, labels are 1–5
-    confidence = probs[idx].item()
-    return label, confidence
 
 
 def draw(bgr, label, confidence):
@@ -69,10 +46,10 @@ def draw(bgr, label, confidence):
 
 def main():
     if not os.path.exists(MODEL_PATH):
-        print(f"No model found at {MODEL_PATH}. Run train.py first.")
+        print(f"No model found at {MODEL_PATH}. Run python -m eye_tracking.train first.")
         return
 
-    print(f"Loaded model from {MODEL_PATH}  [{DEVICE}]")
+    print(f"Loaded model from {MODEL_PATH}")
     model = load_model()
 
     for bgr in frames():

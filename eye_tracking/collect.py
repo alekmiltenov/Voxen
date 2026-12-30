@@ -11,7 +11,7 @@ Controls:
   q  quit
 
 Run:
-    python collect.py
+    python -m eye_tracking.collect
 
 Sources:
     esp32 (default):    ESP32-S3 WebSocket stream at ws://localhost:8000/ws/esp32/camera
@@ -31,7 +31,7 @@ try:
     import websocket
 except ImportError:
     websocket = None
-from eye_tracking import LABELS, preprocess_eye_frame
+from eye_tracking.model import LABELS, preprocess_eye_frame
 
 DB     = os.path.join(os.path.dirname(__file__), "training_data.db")
 TARGET = 80   # samples per class before label turns green
@@ -133,7 +133,7 @@ def get_frames(source: str):
     if source == "esp32":
         return frames_from_esp32()
     elif source == "pi":
-        from stream_client import frames as pi_frames
+        from eye_tracking.stream_client import frames as pi_frames
         return pi_frames()
     else:  # backend (default fallback)
         return frames_from_backend()

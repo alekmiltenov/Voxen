@@ -206,19 +206,4 @@ export function createHeadProcessor(config = {}) {
 	};
 }
 
-let processor = null;
-let processorConfig = null;
-
-function getProcessor(config) {
-	if (!processor || processorConfig !== config) {
-		processor = createHeadProcessor(config || {});
-		processorConfig = config;
-	}
-	return processor;
-}
-
-export function processHead(input, _state, config) {
-	return getProcessor(config).process(input);
-}
-
 export default createHeadProcessor;

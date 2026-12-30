@@ -347,7 +347,7 @@ export default function Settings() {
               {cnnReady ? (
                 <img src="http://localhost:8000/camera/stream" alt="Pi camera" style={{ width: "100%", borderRadius: 12, border: "1px solid rgba(255,255,255,0.08)", background: "#000", aspectRatio: "4/3", objectFit: "cover" }} />
               ) : (
-                <div style={s.metaText}>Waiting for nn_server.py on :5001…</div>
+                <div style={s.metaText}>Waiting for the eye camera…</div>
               )}
               <div style={s.gazeRow}>
                 <span style={s.gazeLabel}>Current gaze</span>

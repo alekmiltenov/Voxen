@@ -1,119 +1,67 @@
-# Voxen - AI-powered adaptive communication system for people with motor and speech impairments
+# Voxen
 
----
+AI-powered adaptive communication system for people with motor and speech impairments.
 
-## Description
+## Tech Stack
 
-Voxen is an adaptive communication system designed for people with severe motor and speech disabilities who cannot use traditional interfaces like keyboards, mice, or touchscreens.
+- Frontend: React + Vite
+- Backend API: FastAPI (`backend/`)
+- Data: MongoDB (default: `mongodb://localhost:27017`)
 
-The project solves a critical problem:  
-**enabling fast, intuitive, and independent communication using minimal physical input.**
+## Prerequisites
 
-Voxen allows users to control a full communication interface using:
+- Python 3.11+
+- Node.js 22.12+
+- npm
+- MongoDB running locally (or set `MONGO_URI` in `.env`)
 
-- eye movement
-- head movement (via sensors)
-- or a combination of both
+## 1) Install dependencies
 
-Instead of forcing users to adapt to technology, Voxen adapts to the user.
+From project root:
 
-### How it works (high-level):
-
-1. Capture minimal physical signals (eye movement or sensor input)
-2. Translate them into navigation commands (LEFT, RIGHT, SELECT, etc.)
-3. Provide AI-powered phrase suggestions
-4. Convert selected phrases into speech in real time
-
-The result is a system that restores **communication, independence, and dignity**.
-
----
-
-## Features
-
-- **Eye Tracking Input**
-  - Laptop camera-based tracking
-  - Raspberry Pi camera (high-precision single-eye tracking)
-
-- **Sensor-Based Control**
-  - ESP32 + accelerometer
-  - Head movement mapped to navigation commands
-
-- **Multi-Input System**
-  - Switch seamlessly between input methods
-  - Fully adaptive to user capabilities
-
-- **AI Phrase Suggestions**
-  - Powered by DistilGPT logits
-  - Personalized using MongoDB n-grams
-  - Real-time suggestions via WebSocket
-
-- **AI Assistant Chat**
-  - Integrated conversational assistant (Groq API)
-
-- **Text-to-Speech Output**
-  - Instant speech feedback for words and full sentences
-
-- **Adaptive Communication UI**
-  - Starter phrases → dynamic suggestions → sentence building
-
-- **Pain Communication System**
-  - Select body area → system verbalizes pain location
-
-- **Emergency System**
-  - Trigger alert to caregiver (SMS integration)
-
----
-
-## How It Works (Architecture)
-
-### Frontend
-- React + Vite
-- Real-time UI updates
-- WebSocket integration
-
-### Backend
-- FastAPI
-- REST + WebSocket endpoints
-- Handles:
-  - AI suggestions
-  - action execution
-  - vocabulary learning
-
-### AI System
-- DistilGPT (logits-based next-word prediction)
-- Combined with MongoDB n-gram personalization
-- Hybrid approach: AI + user behavior learning
-
-### Hardware Layer
-- ESP32 + accelerometer → movement input
-- Raspberry Pi 4B + Camera Module 3 → precise eye tracking
-- Laptop camera → fallback eye tracking
-
-### Communication Layer
-- WebSockets for:
-  - real-time suggestions
-  - input control signals
-
----
-
-## Installation
-
-### Clone the repository
 ```bash
-git clone <your-repo-url>
-cd Voxen
-
-
-
-Backend setup
-cd backend
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+```
 
-Run server:
+Then install frontend packages:
 
-python -m uvicorn server:app --reload
-Frontend setup
+```bash
 cd frontend
 npm install
+```
+
+## 2) Run backend (FastAPI)
+
+Open a terminal in project root and run:
+
+```bash
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Backend URL: `http://localhost:8000`
+
+## 3) Run frontend (Vite)
+
+Open a second terminal in project root and run:
+
+```bash
+cd frontend
 npm run dev
+```
+
+Vite will print the frontend URL (usually `http://localhost:5173`).
+
+## Quick start on Windows
+
+You can also use:
+
+```bat
+start.bat
+```
+
+This starts the backend on port `8000` and then launches the frontend dev server.
+
+## Environment variables (optional)
+
+Copy `.env.example` to `.env` and fill in what you need. Without a value, the default is used or only that feature is off.

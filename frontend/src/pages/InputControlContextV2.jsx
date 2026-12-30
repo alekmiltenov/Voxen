@@ -622,15 +622,3 @@ console.log("[HEAD RAW FULL]", data);
 }
 
 export const useInputControl = () => useContext(InputControlContext);
-
-export const useHeadControl = () => {
-	const ctx = useContext(InputControlContext);
-	return {
-		enabled: ctx.enabled,
-		register: ctx.register,
-		unregister: ctx.unregister,
-		toggle: () => ctx.setControlMode(ctx.mode === "off" ? "head" : "off"),
-		sensorSettings: ctx.sensorSettings,
-		updateSensorSettings: ctx.updateSensorSettings,
-	};
-};

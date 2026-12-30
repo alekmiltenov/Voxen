@@ -2,7 +2,7 @@
 Trains EyeTrackCNN on data collected by collect.py.
 
 Usage:
-    python train.py
+    python -m eye_tracking.train
 
 Reads:  eye_tracking/training_data.db
 Saves:  eye_tracking/model.pt
@@ -17,7 +17,7 @@ import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader, Subset
 import cv2
 
-from eye_tracking import EyeTrackCNN, preprocess_eye_frame
+from eye_tracking.model import EyeTrackCNN, preprocess_eye_frame
 
 DB         = os.path.join(os.path.dirname(__file__), "training_data.db")
 MODEL_PATH = os.path.join(os.path.dirname(__file__), "model.pt")
@@ -81,7 +81,7 @@ class EyeDataset(Dataset):
 # ── training ──────────────────────────────────────────────────────────────────
 def train(downsample_every=DEFAULT_DOWNSAMPLE_EVERY):
     if not os.path.exists(DB):
-        print(f"No database found at {DB}. Run collect.py first.")
+        print(f"No database found at {DB}. Run python -m eye_tracking.collect first.")
         return
 
     rng = np.random.default_rng(SEED)
