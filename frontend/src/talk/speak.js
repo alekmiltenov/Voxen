@@ -8,7 +8,7 @@ export const unsaid = createStore(null)
 export const needsClick = createStore(false)
 
 const VOICES_MS = 2000 // some browsers load their voices late
-const voiceOf = window.speechSynthesis
+const voiceOf = globalThis.speechSynthesis
 let sentence // the one being spoken
 
 if (voiceOf) {
@@ -18,16 +18,47 @@ if (voiceOf) {
   for (const event of ['pointerup', 'keyup']) addEventListener(event, () => needsClick.set(false))
 }
 
+export const voiceId = (voice) => voice.voiceURI || voice.name
+
+// English first, offline voices before online ones, then by name.
+export function sortVoices(voices) {
+  const seen = new Set()
+  const rank = (voice) => (voice.lang?.toLowerCase().startsWith('en') ? 0 : 2) + (voice.localService ? 0 : 1)
+  return voices
+    .filter((voice) => {
+      const id = voiceId(voice)
+      return id && !seen.has(id) && seen.add(id)
+    })
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+}
+
 function findVoices() {
   const voices = voiceOf?.getVoices() ?? []
   // The voices from the internet need it.
-  return navigator.onLine ? voices : voices.filter((voice) => voice.localService)
+  return globalThis.navigator?.onLine === false ? voices.filter((voice) => voice.localService) : voices
+}
+
+export const listVoices = () => sortVoices(findVoices())
+
+export function subscribeVoices(listener) {
+  voiceOf?.addEventListener('voiceschanged', listener)
+  if (typeof addEventListener === 'function') {
+    addEventListener('online', listener)
+    addEventListener('offline', listener)
+  }
+  return () => {
+    voiceOf?.removeEventListener('voiceschanged', listener)
+    if (typeof removeEventListener === 'function') {
+      removeEventListener('online', listener)
+      removeEventListener('offline', listener)
+    }
+  }
 }
 
 function utterance(text, voices) {
   const { voice, rate, pitch } = settings.get()
   const english = voices.filter(({ lang }) => lang.startsWith('en'))
-  const chosen = voices.find(({ voiceURI }) => voiceURI === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? voices[0]
+  const chosen = voices.find((option) => voiceId(option) === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? voices[0]
   return Object.assign(new SpeechSynthesisUtterance(text), { voice: chosen, lang: chosen.lang, rate, pitch })
 }
 

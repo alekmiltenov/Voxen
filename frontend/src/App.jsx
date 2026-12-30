@@ -4,11 +4,12 @@ import { KeepMode } from './components/KeepMode.jsx'
 import { LargeText } from './components/LargeText.jsx'
 import { startInput } from './input/input.js'
 import { centering } from './input/webcam.js'
-import { Legacy, OldCompose, OldKeyboard } from './legacy/Legacy.jsx'
+import { Legacy } from './legacy/Legacy.jsx'
 import AIChat from './pages/AIChat.jsx'
 import Emergency from './pages/Emergency.jsx'
 import FoodAndDrink from './pages/FoodAndDrink.jsx'
 import Home from './pages/Home.jsx'
+import Keyboard from './pages/Keyboard.jsx'
 import Pain from './pages/Pain.jsx'
 import Phrases from './pages/Phrases.jsx'
 import Settings from './pages/settings/Settings.jsx'
@@ -31,8 +32,7 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/speak" element={<Speak />} />
             <Route path="/phrases" element={<Phrases />} />
-            <Route path="/keyboard" element={<OldKeyboard />} />
-            <Route path="/compose" element={<OldCompose />} />
+            <Route path="/keyboard" element={<Keyboard />} />
             <Route path="/pain" element={<Legacy><Pain /></Legacy>} />
             <Route path="/ai-chat" element={<Legacy><AIChat /></Legacy>} />
             <Route path="/food-and-drink" element={<FoodAndDrink />} />

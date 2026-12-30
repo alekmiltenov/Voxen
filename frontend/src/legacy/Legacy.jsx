@@ -1,12 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useGridNav } from '../navigation/useGridNav.js'
-import Keyboard from '../pages/Keyboard.jsx'
-import { message } from '../talk/message.js'
-import { split } from '../talk/text.js'
 
-// Keyboard, Pain and AIChat are not rewritten yet. This folder makes them work with every input, by finding their
-// buttons on the screen, and with the new server. Delete it together with the last of them.
+// Pain and AIChat are not rewritten yet. This folder makes them work with every input, by finding their buttons on the
+// screen, and with the new server. Delete it together with the last of them.
 
 function rowsOnScreen(buttons) {
   const rows = []
@@ -43,22 +40,6 @@ export function Legacy({ children }) {
     return () => cleanups.forEach((cleanup) => cleanup())
   })
   return <div className="legacy" ref={page}>{children}</div>
-}
-
-// The old keyboard gets its words from the page that opens it, and hands them to /compose.
-export function OldKeyboard() {
-  const { state } = useLocation()
-  const { words } = split(`${message.get()} `)
-  if (!state) return <Navigate to="/keyboard" replace state={{ words, returnTo: '/speak' }} />
-  return <Legacy><Keyboard /></Legacy>
-}
-
-export function OldCompose() {
-  const { words = [], history } = useLocation().state ?? {}
-  useEffect(() => {
-    if (!history) message.set(words.length ? `${words.join(' ')} ` : '')
-  })
-  return history ? <Navigate to="/ai-chat" replace state={{ words, history }} /> : <Navigate to="/speak" replace />
 }
 
 export const DwellButton = ({ hoverBg: _, ...button }) => <button type="button" {...button} />

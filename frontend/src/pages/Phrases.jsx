@@ -1,11 +1,7 @@
 import { PhraseBoard } from '../components/PhraseBoard.jsx'
-
-const sentences = [
-  'Please come here', 'I am not comfortable', 'Please turn me',
-  'I need the toilet', 'I am cold', 'I am too warm',
-  'Yes', 'No', 'Thank you',
-]
+import { usePhrases } from '../talk/phrases.js'
 
 export default function Phrases() {
-  return <PhraseBoard title="Phrases" phrases={sentences.map((say) => ({ label: say, say }))} />
+  const list = usePhrases()
+  return <PhraseBoard title="Phrases" phrases={list.map((say) => ({ label: say, say }))} />
 }
