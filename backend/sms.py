@@ -1,9 +1,15 @@
 """Sends a text message with Twilio and reports only what is known about it."""
 
 import os
+import ssl
 import time
 
-from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
+from urllib3.exceptions import (
+    ConnectTimeoutError,
+    NewConnectionError,
+    ProxyError,
+    SSLError,
+)
 
 _FAILED = {"failed", "undelivered", "canceled"}
 _FOLLOW_SECONDS = 5
@@ -18,7 +24,9 @@ def _reason(error_code, text) -> str:
 def _never_connected(error) -> bool:
     # requests keeps the reason of urllib3 inside its own error.
     reason = getattr(error.args[0] if error.args else None, "reason", None)
-    return isinstance(reason, (ConnectTimeoutError, NewConnectionError))
+    if isinstance(reason, SSLError):  # only a refused certificate comes before the SMS
+        return isinstance(reason.args[0], ssl.SSLCertVerificationError)
+    return isinstance(reason, (ConnectTimeoutError, NewConnectionError, ProxyError))
 
 
 def make_client(sid, token):

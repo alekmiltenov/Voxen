@@ -1,9 +1,16 @@
+import ssl
 from types import SimpleNamespace
 
 import pytest
 import requests
 from twilio.base.exceptions import TwilioRestException
-from urllib3.exceptions import MaxRetryError, NameResolutionError, ProtocolError
+from urllib3.exceptions import (
+    MaxRetryError,
+    NameResolutionError,
+    ProtocolError,
+    ProxyError,
+    SSLError,
+)
 
 from backend import sms
 
@@ -84,6 +91,9 @@ def test_a_refused_message_gives_the_reason_without_account_details(twilio):
     [
         requests.ReadTimeout("private"),
         requests.ConnectionError(ProtocolError("Connection aborted.")),
+        requests.exceptions.SSLError(
+            MaxRetryError(None, "/", SSLError(ssl.SSLError()))
+        ),
         TwilioRestException(503, "/Accounts/AC-secret/Messages", "Unavailable"),
     ],
 )
@@ -95,9 +105,16 @@ def test_a_lost_answer_is_never_called_not_sent(twilio, lost):
     )
 
 
-def test_without_internet_it_is_certain_that_nothing_went_out(twilio):
-    no_internet = NameResolutionError("api.twilio.com", None, OSError())
-    result = twilio(requests.ConnectionError(MaxRetryError(None, "/", no_internet)))
+@pytest.mark.parametrize(
+    "reason",
+    [
+        NameResolutionError("api.twilio.com", None, OSError()),
+        ProxyError("Unable to connect to proxy", OSError()),
+        SSLError(ssl.SSLCertVerificationError()),
+    ],
+)
+def test_without_a_connection_it_is_certain_that_nothing_went_out(twilio, reason):
+    result = twilio(requests.ConnectionError(MaxRetryError(None, "/", reason)))
     assert result["success"] is False and "could not be reached" in result["error"]
 
 
