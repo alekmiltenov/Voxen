@@ -2,7 +2,7 @@ import { settings } from '../settings.js'
 import { createStore } from '../store.js'
 import { createEngine } from './engine.js'
 import { listenToSwitch, watchPointer } from './pointer.js'
-import { sources } from './sources.js'
+import { modes, sources } from './sources.js'
 
 // From sensors, keys and switches to the screen that is on top.
 //
@@ -18,7 +18,7 @@ export const works = createStore(false) // whether the chosen input has done som
 
 const layers = []
 let scanning = false
-let nextStep
+let nextStep, closed
 
 const toTop = (command) => layers.at(-1)?.(command)
 
@@ -29,7 +29,7 @@ function send(command) {
 
 function scanLater() {
   clearTimeout(nextStep)
-  if (scanning) nextStep = setTimeout(() => (document.hidden ? scanLater() : send('STEP')), settings.get().scanMs)
+  if (scanning && !closed) nextStep = setTimeout(() => (document.hidden ? scanLater() : send('STEP')), settings.get().scanMs)
 }
 
 // The latest one gets all commands until it gives the input back by calling the returned function.
@@ -45,8 +45,9 @@ export function takeInput(layer) {
 export const showFocus = () => toTop('HERE')
 
 export function startInput(mode) {
-  scanning = mode === 'switch'
-  works.set(scanning) // choosing with a switch takes two presses at the right moment, which is proof enough
+  closed = false
+  scanning = modes[mode].scanning
+  works.set(!!scanning && !sources[mode]) // choosing with a switch takes two presses at the right moment, which is proof enough
   scanLater()
   showRing(mode !== 'touch')
   const stops = [
@@ -67,17 +68,23 @@ function listenToSensor(mode) {
   let silence
 
   function report(direction, time = performance.now()) {
-    const heard = DIRECTIONS.includes(direction)
+    if (document.hidden) direction = 'NONE'
+    if (scanning && closed !== (direction === 'CLOSED')) {
+      closed = direction === 'CLOSED'
+      scanLater()
+    }
+    const pressed = sources[mode].camera && direction === 'BLINK'
+    const heard = DIRECTIONS.includes(direction) || pressed || closed
     if (heard) {
       signal.set(true)
       waitForSilence()
     }
-    const { command, progress } = engine(heard && !document.hidden ? direction : 'NONE', time)
+    const { command, progress } = engine(DIRECTIONS.includes(direction) ? direction : 'NONE', time)
     showProgress(progress)
-    if (!command) return
+    if (!command && !pressed) return
     // The first command of a new input only shows that it works, see KeepMode.jsx.
     if (settings.get().previousMode && !works.get()) works.set(true)
-    else send(command)
+    else send(pressed ? (scanning ? 'PRESS' : 'SELECT') : command)
   }
 
   function waitForSilence() {

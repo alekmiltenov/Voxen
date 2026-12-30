@@ -19,16 +19,16 @@ const directions = [
 function engineCards(name, values) {
   const card = (id) => ({ id, value: values[id], set: (value) => change({ [name]: { ...settings.get()[name], [id]: value } }) })
   return [
-    choice({ ...card('selectBy'), title: 'Select with', hint: 'Hold this direction to select. A short movement only moves.', options: directions }),
-    stepper({ ...card('holdMs'), title: 'Hold time', hint: 'How long to hold it until it selects', show: seconds, less: 'Shorter', more: 'Longer' }),
+    choice({ ...card('selectBy'), title: 'Select with', hint: values.selectBy === 'BLINK' ? 'Close both eyes for half a second, then open.' : 'Hold this direction to select. A short movement only moves.', options: values.points ? [...directions, { value: 'BLINK', label: 'Blink' }] : directions }),
+    values.selectBy !== 'BLINK' && stepper({ ...card('holdMs'), title: 'Hold time', hint: 'How long to hold it until it selects', show: seconds, less: 'Shorter', more: 'Longer' }),
     stepper({ ...card('steadyMs'), title: 'Reaction time', hint: 'Longer ignores small twitches', show: seconds, less: 'Shorter', more: 'Longer' }),
     onOff({ ...card('repeat'), title: 'Keep moving', hint: 'Moves on while a direction is held' }),
     values.repeat && stepper({ ...card('repeatMs'), title: 'Time between moves', show: seconds, less: 'Shorter', more: 'Longer' }),
   ]
 }
 
-function webcamCards({ middle, shift }) {
-  const set = (id) => (value) => change({ webcam: { ...settings.get().webcam, [id]: value } })
+function webcamCards(mode, { middle, shift }) {
+  const set = (id) => (value) => change({ [mode]: { ...settings.get()[mode], [id]: value } })
   return [
     stepper({ id: 'middle', title: 'Size of the middle', hint: 'Larger is calmer, smaller needs less movement', value: middle, set: set('middle') }),
     stepper({ id: 'shift', title: 'Up and down', hint: 'If it goes up by itself choose less, if down more', value: shift, set: set('shift') }),
@@ -59,7 +59,12 @@ function useReset(mode, [tilt, saveTilt]) {
 
   function reset() {
     setBefore({ values: pick(settings.get()), tilt })
-    change(pick(defaults))
+    const standard = pick(defaults)
+    if (standard[mode]?.points) {
+      const { points, trained } = settings.get()[mode]
+      standard[mode] = { ...standard[mode], points, trained }
+    }
+    change(standard)
     if (tilt) saveTilt(standardTilt)
   }
   function undo() {
@@ -81,13 +86,13 @@ export function Control({ tabs }) {
   const options = Object.entries(modes).map(([value, { label, detail, icon }]) => ({ value, label, detail, icon }))
 
   const cards = [
-    choice({ id: 'mode', title: 'Input', options, value: mode, set: setMode }),
-    ...(now[mode] ? engineCards(mode, now[mode]) : []),
-    ...(mode === 'webcam' ? webcamCards(now.webcam) : []),
+    choice({ id: 'mode', title: 'Input', hint: 'Webcam video stays on this computer.', options, value: mode, set: setMode }),
+    ...(now[mode] && !modes[mode].scanning ? engineCards(mode, now[mode]) : []),
+    ...(now[mode]?.points ? webcamCards(mode, now[mode]) : []),
     ...headCards(head),
-    mode === 'switch' && stepper({ ...card('scanMs'), title: 'Scan speed', hint: 'How long each row and each tile is lit', show: seconds, less: 'Faster', more: 'Slower' }),
-    mode !== 'switch' && onOff({ ...card('rest'), title: 'Resting pointer', hint: 'Resting the mouse on a tile selects it' }),
-    mode !== 'switch' && now.rest && stepper({ ...card('restMs'), title: 'Resting time', show: seconds, less: 'Shorter', more: 'Longer' }),
+    modes[mode].scanning && stepper({ ...card('scanMs'), title: 'Scan speed', hint: 'How long each row and each tile is lit', show: seconds, less: 'Faster', more: 'Slower' }),
+    !modes[mode].scanning && onOff({ ...card('rest'), title: 'Resting pointer', hint: 'Resting the mouse on a tile selects it' }),
+    !modes[mode].scanning && now.rest && stepper({ ...card('restMs'), title: 'Resting time', show: seconds, less: 'Shorter', more: 'Longer' }),
     onOff({ ...card('speakFocus'), title: 'Spoken focus', hint: 'Says aloud where you are' }),
     reset,
   ].filter(Boolean)

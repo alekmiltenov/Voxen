@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { showFocus, takeInput } from '../input/input.js'
+import { modes } from '../input/sources.js'
 import { useSettings } from '../settings.js'
 import { sayLabel } from '../talk/speak.js'
 import { move, pick, scan, settle, TURNS, usable } from './grid.js'
@@ -48,7 +49,7 @@ export function useGridNav(rows, { start, onBack } = {}) {
   useEffect(() => showFocus(), [focus.id, focus.picked, label])
 
   function here(id) {
-    if (mode !== 'switch' || focus.picked) return id === focus.id ? 'item' : undefined
+    if (!modes[mode].scanning || focus.picked) return id === focus.id ? 'item' : undefined
     return reachable[focus.row]?.some((item) => item.id === id) ? 'row' : undefined
   }
 

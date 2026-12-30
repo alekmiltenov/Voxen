@@ -1,6 +1,7 @@
 import { ArrowLeft, TriangleAlert } from 'lucide-react'
 import { signal } from '../input/input.js'
 import { modes } from '../input/sources.js'
+import { cameraError } from '../input/webcam.js'
 import { useSettings } from '../settings.js'
 import { useStore } from '../store.js'
 import { needsClick } from '../talk/speak.js'
@@ -20,7 +21,8 @@ export function Screen({ title, note, nav, direct, children }) {
   const { label, icon, lost } = modes[useSettings().mode]
   const hears = useStore(signal)
   const isSilent = useStore(needsClick)
-  const remark = !hears ? lost : lost && isSilent ? 'Click once to turn the voice on' : note
+  const error = useStore(cameraError)
+  const remark = error || !hears ? error || lost : lost && isSilent ? 'Click once to turn the voice on' : note
 
   return (
     <main className="screen" data-direct={direct}>

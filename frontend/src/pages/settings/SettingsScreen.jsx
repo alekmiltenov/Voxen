@@ -19,7 +19,7 @@ function Card({ title, hint, value, buttons, columns, nav }) {
   return (
     <section className="card">
       <h2>{title}</h2>
-      {hint && <p>{hint}</p>}
+      {typeof hint === 'string' ? <p>{hint}</p> : hint}
       {inRows(buttons, columns).map((row, i) => (
         <div className="card-buttons" key={i}>
           {row.map(({ id, sign, name, label, detail, icon, isOn, isAtEnd }) => sign ? (

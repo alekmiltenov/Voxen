@@ -33,14 +33,16 @@ export const limits = {
 const allowed = {
   mode: Object.keys(modes),
   previousMode: ['', ...Object.keys(modes)],
-  selectBy: ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER'],
+  selectBy: ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER', 'BLINK'],
 }
 
 // Takes over what fits the defaults, so that old or damaged data cannot stop the app.
 export function clean(saved, standard = defaults, key) {
   if (Array.isArray(standard)) return Array.isArray(saved) ? saved : standard
   if (typeof standard === 'object') {
-    return Object.fromEntries(Object.entries(standard).map(([name, value]) => [name, clean(saved?.[name], value, name)]))
+    const result = Object.fromEntries(Object.entries(standard).map(([name, value]) => [name, clean(saved?.[name], value, name)]))
+    if (result.selectBy === 'BLINK' && !result.points) result.selectBy = standard.selectBy
+    return result
   }
   if (typeof saved !== typeof standard || (allowed[key] && !allowed[key].includes(saved))) return standard
   if (!limits[key]) return saved
