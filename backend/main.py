@@ -1,5 +1,5 @@
-import sys
 import os
+import re
 import json
 import asyncio
 import math
@@ -18,54 +18,19 @@ from pydantic import BaseModel
 from pymongo import MongoClient, DESCENDING
 from dotenv import load_dotenv
 
-# ── Path setup ────────────────────────────────────────────────────────────────
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 load_dotenv(os.path.join(_ROOT, ".env"))
-sys.path.insert(0, _ROOT)
-sys.path.insert(0, os.path.join(_ROOT, "Suggestion-System"))
-sys.path.insert(0, os.path.join(_ROOT, "Action_Space", "actions"))
-sys.path.insert(0, os.path.join(_ROOT, "Action_Space"))
-sys.path.insert(0, os.path.join(_ROOT, "eye_tracking"))
 
-from Suggestion_System import get_next_word_candidates
-import re
+from backend.emergency import emergency_alert  # noqa: E402  (needs the environment loaded above)
+from backend.suggestions import get_next_word_candidates  # noqa: E402
+
 _WORD_RE = re.compile(r"^[a-zA-Z][a-zA-Z']{1,}$")  # at least 2 chars, real word shape
 
 _get_ai_reply = None
 try:
-    from ai_chat_service import get_ai_reply as _get_ai_reply
-    print("[info] AI chat ready")
+    from backend.chat import get_ai_reply as _get_ai_reply
 except Exception as _e:
-    import traceback
     print(f"[warn] AI chat unavailable: {_e}")
-    traceback.print_exc()
-
-# ── Action imports (each independent) ────────────────────────────────────────
-_actions: dict = {}
-
-try:
-    from calls import call_caregiver
-    _actions["call"] = call_caregiver
-except Exception as _e:
-    print(f"[warn] 'call' unavailable: {_e}")
-
-try:
-    from emergency import emergency_alert
-    _actions["emergency"] = emergency_alert
-except Exception as _e:
-    print(f"[warn] 'emergency' unavailable: {_e}")
-
-try:
-    from aichat import chat_with_ai
-    _actions["ai_chat"] = chat_with_ai
-except Exception as _e:
-    print(f"[warn] 'ai_chat' unavailable: {_e}")
-
-try:
-    from lights import turn_lights_on
-    _actions["lights"] = turn_lights_on
-except Exception as _e:
-    print(f"[warn] 'lights' unavailable: {_e}")
 
 # ── MongoDB ───────────────────────────────────────────────────────────────────
 MONGO_URI  = os.getenv("MONGO_URI", "mongodb://localhost:27017")
@@ -454,52 +419,12 @@ def _publish_cnn_prediction(raw_pred: dict):
     elif stale_flip is not None:
         _push_prediction(stale_flip)
 
-def _cnn_inference_loop():
-    global _latest_frame
-    try:
-        import torch
-        from eye_tracking import EyeTrackCNN, LABELS, preprocess_eye_frame
-        from stream_client import frames
-
-        model_path = os.path.join(_ROOT, "eye_tracking", "model.pt")
-        if not os.path.exists(model_path):
-            print("[CNN] model.pt not found — run train.py first")
-            return
-
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        model  = EyeTrackCNN().to(device)
-        model.load_state_dict(torch.load(model_path, map_location=device))
-        model.eval()
-        print(f"[CNN] model loaded ({device}), connecting to Pi stream…")
-
-        for bgr in frames():
-            _, jpg = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 60])
-            _latest_frame = jpg.tobytes()
-
-            gray64 = preprocess_eye_frame(bgr)
-            t = (torch.tensor(gray64 / 255.0, dtype=torch.float32)
-                      .unsqueeze(0).unsqueeze(0).to(device))
-            with torch.no_grad():
-                probs = model(t)[0]
-            idx  = probs.argmax().item()
-            pred = {
-                "label":      idx + 1,
-                "name":       LABELS[idx + 1],
-                "confidence": round(probs[idx].item(), 4),
-                "ready":      True,
-            }
-            _publish_cnn_prediction(pred)
-
-    except Exception as e:
-        print(f"[CNN] inference thread error: {e}")
-
-
 def _cnn_esp32_inference_loop():
     """CNN inference worker fed by /ws/esp32/camera through a non-queueing gate."""
     global _latest_frame, _last_cnn_infer_log_ms
     try:
         import torch
-        from eye_tracking import EyeTrackCNN, LABELS, preprocess_eye_frame
+        from eye_tracking.model import EyeTrackCNN, LABELS, preprocess_eye_frame
 
         # Avoid CPU thread oversubscription; latency stability matters more than peak FPS.
         cv2.setNumThreads(1)
@@ -614,7 +539,6 @@ def _cnn_esp32_inference_loop():
     except Exception as e:
         print(f"[CNN][ESP32] inference thread error: {e}")
 
-#threading.Thread(target=_cnn_inference_loop, daemon=True).start()
 threading.Thread(target=_cnn_esp32_inference_loop, daemon=True).start()
 
 # ── App ───────────────────────────────────────────────────────────────────────
@@ -1206,21 +1130,18 @@ def store_sentence(body: SentenceRequest):
 
 # ── Actions ───────────────────────────────────────────────────────────────────
 class ActionRequest(BaseModel):
-    action:  int
-    payload: Optional[dict] = None
+    action: int
+
 
 @app.post("/actions/execute")
 def execute_action(body: ActionRequest):
-    key = {1: "call", 2: "emergency", 3: "ai_chat", 4: "lights"}.get(body.action)
-    if not key:
+    if body.action != 2:
         raise HTTPException(status_code=400, detail="Unknown action")
-    fn = _actions.get(key)
-    if not fn:
-        raise HTTPException(status_code=503, detail=f"Action '{key}' unavailable")
-    try:
-        return fn(body.payload) if body.payload else fn()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    result = emergency_alert()
+    if not result["success"]:
+        # An alert that did not go out must never look like one that did.
+        raise HTTPException(status_code=502, detail=result["message"])
+    return result
 
 # ── AI Chat ───────────────────────────────────────────────────────────────────
 class ChatRequest(BaseModel):

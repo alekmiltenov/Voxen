@@ -17,7 +17,7 @@ import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader, Subset
 import cv2
 
-from eye_tracking import EyeTrackCNN, preprocess_eye_frame
+from eye_tracking.model import EyeTrackCNN, preprocess_eye_frame
 
 DB         = os.path.join(os.path.dirname(__file__), "training_data.db")
 MODEL_PATH = os.path.join(os.path.dirname(__file__), "model.pt")

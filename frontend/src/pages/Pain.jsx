@@ -132,6 +132,12 @@ export default function Pain() {
         <span style={s.title}>Pain & comfort</span>
       </div>
 
+      {status && (
+        <div role="alert" style={{ ...s.toast, borderColor: status.ok ? "rgba(255,255,255,0.15)" : "rgba(255,80,80,0.6)" }}>
+          {status.msg}
+        </div>
+      )}
+
       <div style={s.content}>
         <div style={s.bodyCanvas}>
           {BODY_PARTS.map((part) => {
@@ -324,7 +330,7 @@ const s = {
   },
   quickCol: {
     width: "min(37vw, 267px)",
-    marginleft: "1.5vw",
+    marginLeft: "1.5vw",
     display: "flex",
     flexDirection: "column",
     gap: "14px",

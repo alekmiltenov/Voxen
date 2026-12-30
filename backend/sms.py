@@ -1,8 +1,5 @@
 from twilio.rest import Client
-from dotenv import load_dotenv
 import os
-
-load_dotenv()
 
 
 _TERMINAL_FAILURE_STATUSES = {"failed", "undelivered", "canceled"}
@@ -23,8 +20,8 @@ def send_sms(to_phone: str, message: str):
         return {
             "success": False,
             "status": "error",
-            "error": "Twilio credentials not set in .env",
-            "message": "SMS not sent — add ACCOUNT_SID, AUTH_TOKEN, MESSAGING_SERVICE_SID to .env",
+            "error": "Twilio is not set up (ACCOUNT_SID, AUTH_TOKEN and MESSAGING_SERVICE_SID in .env)",
+            "message": "SMS not sent",
         }
 
     try:

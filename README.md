@@ -5,13 +5,13 @@ AI-powered adaptive communication system for people with motor and speech impair
 ## Tech Stack
 
 - Frontend: React + Vite
-- Backend API: FastAPI (`Interface/server.py`)
+- Backend API: FastAPI (`backend/`)
 - Data: MongoDB (default: `mongodb://localhost:27017`)
 
 ## Prerequisites
 
-- Python 3.10+
-- Node.js 18+
+- Python 3.11+
+- Node.js 22.12+
 - npm
 - MongoDB running locally (or set `MONGO_URI` in `.env`)
 
@@ -22,7 +22,6 @@ From project root:
 ```bash
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m pip install opencv-python numpy
 ```
 
 Then install frontend packages:
@@ -37,8 +36,7 @@ npm install
 Open a terminal in project root and run:
 
 ```bash
-cd Interface
-python -m uvicorn server:app --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 Backend URL: `http://localhost:8000`
@@ -66,11 +64,4 @@ This starts the backend on port `8000` and then launches the frontend dev server
 
 ## Environment variables (optional)
 
-Create a `.env` file in the project root if needed:
-
-```env
-MONGO_URI=mongodb://localhost:27017
-GROQ_API_KEY=your_key_here
-```
-
-`GROQ_API_KEY` is only required for AI chat features.
+Copy `.env.example` to `.env` and fill in what you need. Without a value, only the feature it belongs to is off.

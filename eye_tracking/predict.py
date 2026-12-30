@@ -12,8 +12,8 @@ import os
 import cv2
 import torch
 import numpy as np
-from stream_client import frames
-from eye_tracking import EyeTrackCNN, LABELS, preprocess_eye_frame
+from eye_tracking.stream_client import frames
+from eye_tracking.model import EyeTrackCNN, LABELS, preprocess_eye_frame
 
 MODEL_PATH = os.path.join(os.path.dirname(__file__), "model.pt")
 DEVICE     = "cuda" if torch.cuda.is_available() else "cpu"

@@ -16,7 +16,7 @@ if errorlevel 1 (
 )
 
 if exist "%VENV_PY%" (
-	set "PY_CMD=%VENV_PY%"
+	set PY_CMD="%VENV_PY%"
 ) else (
 	where py >nul 2>nul
 	if not errorlevel 1 (
@@ -48,17 +48,16 @@ if not exist "%ROOT%frontend\node_modules" (
 
 echo [Voxen] Checking backend dependencies...
 pushd "%ROOT%"
-call !PY_CMD! -c "import fastapi, uvicorn" >nul 2>nul
+call !PY_CMD! -c "import fastapi, uvicorn, cv2, torch, transformers" >nul 2>nul
 if errorlevel 1 (
 	echo [Voxen] Installing backend dependencies...
 	call !PY_CMD! -m pip install --upgrade pip
 	call !PY_CMD! -m pip install -r requirements.txt
-	call !PY_CMD! -m pip install opencv-python numpy
 )
-popd
 
 echo [Voxen] Starting backend on http://localhost:8000 ...
-start "Voxen API :8000" cmd /k "cd /d %ROOT%Interface && call !PY_CMD! -m uvicorn server:app --host 0.0.0.0 --port 8000 --reload"
+start "Voxen API :8000" cmd /k "!PY_CMD! -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload"
+popd
 
 timeout /t 2 /nobreak >nul
 
