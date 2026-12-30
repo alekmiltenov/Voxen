@@ -2,7 +2,7 @@
 .env
 .env.*
 !.env.example
-firmware/**/config.h
+firmware/**/voxen_config.h
 data/
 
 # Python

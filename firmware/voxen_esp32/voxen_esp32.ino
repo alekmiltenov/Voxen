@@ -6,11 +6,11 @@
 #include <atomic>
 #include "motion.h"
 
-#if __has_include("config.h")
-#include "config.h"
+#if __has_include("voxen_config.h")
+#include "voxen_config.h"
 #else
-#error "Copy config.example.h to config.h and fill in Wi-Fi and server settings."
-#include "config.example.h"
+#error "Copy voxen_config.example.h to voxen_config.h and fill in Wi-Fi and server settings."
+#include "voxen_config.example.h"
 #endif
 
 static_assert(CAMERA_FPS > 0 && CAMERA_FPS <= 1000, "Invalid CAMERA_FPS");
@@ -22,8 +22,23 @@ constexpr int LED_PIN = 21;
 constexpr uint8_t MPU = 0x68;
 QueueHandle_t frames;
 std::atomic<int> outstanding{0};
-std::atomic<bool> cameraReady{false}, motionReady{false}, connected{false};
-WebSocketsClient cameraSocket, motionSocket;
+std::atomic<bool> cameraReady{false}, motionReady{false};
+std::atomic<bool> cameraOnline{false}, motionOnline{false};
+
+struct Socket : WebSocketsClient {
+  void open(const char *path) {
+    begin(SERVER, PORT, path);
+    setReconnectInterval(2000);
+    enableHeartbeat(10000, 3000, 2);
+  }
+  bool service() {
+    if (WiFi.status() == WL_CONNECTED) loop();
+    else if (isConnected()) drop();
+    return isConnected();
+  }
+  // disconnect() says goodbye first, which takes up to 10 seconds on a stuck connection.
+  void drop() { clientDisconnect(&_client); }
+} cameraSocket, motionSocket;
 
 bool startCamera() {
   camera_config_t c = {};
@@ -52,7 +67,13 @@ bool startCamera() {
   c.fb_location = CAMERA_FB_IN_PSRAM;
   c.grab_mode = CAMERA_GRAB_LATEST;
   c.fb_count = 3;
-  return esp_camera_init(&c) == ESP_OK;
+  if (esp_camera_init(&c) != ESP_OK) return false;
+  sensor_t *sensor = esp_camera_sensor_get();
+  // Newer boards come with other cameras. The OV3660's picture starts upside down.
+  if (sensor->id.PID == OV3660_PID) sensor->set_vflip(sensor, 1);
+  // The OV5640 gets over 70 C. Weaker output signals keep it near 54 C, says Seeed.
+  if (sensor->id.PID == OV5640_PID) sensor->set_reg(sensor, 0x302C, 0xC0, 0);
+  return true;
 }
 
 void releaseFrame(camera_fb_t *frame) {
@@ -107,7 +128,13 @@ bool readMotion(char (&json)[64]) {
   if (Wire.endTransmission(false) != 0 || Wire.requestFrom(MPU, size_t(6)) != 6)
     return false;
   uint8_t bytes[6];
-  for (auto &b : bytes) b = Wire.read();
+  bool awake = false;
+  for (auto &b : bytes) {
+    b = Wire.read();
+    awake |= b != 0;
+  }
+  // After a short power loss the sensor sleeps and sends only zeros. Gravity never does.
+  if (!awake) return false;
   motionJson(json, bytes, AXES);
   return true;
 }
@@ -136,9 +163,8 @@ void serviceMotion() {
     Serial.println("Motion read failed. Retrying");
     motionReady = false;
     Wire.end();
-    interval = 2000;
   } else if (motionSocket.isConnected() && !motionSocket.sendTXT(json)) {
-    motionSocket.disconnect();
+    motionSocket.drop();
   }
 }
 
@@ -150,55 +176,27 @@ void sendPicture() {
     uint32_t ms = frame->timestamp.tv_sec * 1000UL + frame->timestamp.tv_usec / 1000;
     snprintf(meta, sizeof(meta), "{\"t_capture_ms\":%lu}", (unsigned long)ms);
     if (!cameraSocket.sendTXT(meta) || !cameraSocket.sendBIN(frame->buf, frame->len))
-      cameraSocket.disconnect();
+      cameraSocket.drop();
   }
   releaseFrame(frame);
 }
 
-void openSocket(WebSocketsClient &socket, const char *path) {
-  socket.begin(SERVER, PORT, path);
-  socket.setReconnectInterval(2000);
-  socket.enableHeartbeat(10000, 3000, 2);
+// Connecting takes up to 5 seconds and sending up to 10 when Wi-Fi is weak.
+// Each socket has its own task, so a stuck picture never holds up head motion.
+void motionTask(void *) {
+  motionSocket.open("/ws/esp32/imu");
+  for (;;) {
+    motionOnline = motionSocket.service();
+    serviceMotion();
+    vTaskDelay(1);
+  }
 }
 
-void networkTask(void *) {
-  WiFi.persistent(false);
-  WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
-  Serial.println("Connecting to Wi-Fi");
-  uint32_t retry = millis();
-  openSocket(motionSocket, "/ws/esp32/imu");
-  openSocket(cameraSocket, "/ws/esp32/camera");
-  bool online = false;
+void pictureTask(void *) {
+  cameraSocket.open("/ws/esp32/camera");
   for (;;) {
-    bool wifi = WiFi.status() == WL_CONNECTED;
-    if (wifi != online) {
-      online = wifi;
-      Serial.println(wifi ? "Wi-Fi connected. Connecting to server" : "Wi-Fi lost. Retrying");
-      if (!wifi) {
-        motionSocket.disconnect();
-        cameraSocket.disconnect();
-        retry = millis();
-      }
-    }
-    if (!wifi && millis() - retry >= 10000) {
-      retry = millis();
-      Serial.println("Retrying Wi-Fi. Check network settings");
-      WiFi.reconnect();
-    }
-    if (wifi) motionSocket.loop();
-    serviceMotion();
-    if (wifi) {
-      cameraSocket.loop();
-      serviceMotion();
-      sendPicture();
-    } else {
-      discardQueued();
-    }
-    bool ready = wifi && motionSocket.isConnected() && cameraSocket.isConnected();
-    if (ready != connected) {
-      connected = ready;
-      Serial.println(ready ? "Server connected" : "Server disconnected. Retrying");
-    }
+    cameraOnline = cameraSocket.service();
+    sendPicture();
     vTaskDelay(1);
   }
 }
@@ -206,14 +204,39 @@ void networkTask(void *) {
 void setup() {
   Serial.begin(115200);
   pinMode(LED_PIN, OUTPUT);
+  Serial.println("Connecting to Wi-Fi");
+  WiFi.persistent(false);
+  WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
   frames = xQueueCreate(1, sizeof(camera_fb_t *));
   xTaskCreatePinnedToCore(cameraTask, "camera", 8192, nullptr, 4, nullptr, 1);
-  xTaskCreatePinnedToCore(networkTask, "network", 8192, nullptr, 3, nullptr, 0);
+  xTaskCreatePinnedToCore(motionTask, "motion", 8192, nullptr, 3, nullptr, 0);
+  xTaskCreatePinnedToCore(pictureTask, "pictures", 8192, nullptr, 2, nullptr, 0);
 }
 
 void loop() {
+  static bool wifi = false, server = false;
+  static uint32_t retry = 0;
+  uint32_t now = millis();
+
+  bool wifiNow = WiFi.status() == WL_CONNECTED;
+  if (wifiNow != wifi) {
+    wifi = wifiNow;
+    retry = now;
+    Serial.println(wifi ? "Wi-Fi connected. Connecting to server" : "Wi-Fi lost. Retrying");
+  } else if (!wifi && now - retry >= 10000) {
+    retry = now;
+    Serial.println("Retrying Wi-Fi. Check network settings");
+    WiFi.reconnect();
+  }
+
+  bool serverNow = cameraOnline && motionOnline;
+  if (serverNow != server) {
+    server = serverNow;
+    Serial.println(server ? "Server connected" : "Server disconnected. Retrying");
+  }
+
   bool missing = !cameraReady || !motionReady;
-  bool on = (!missing && connected) || millis() / (missing ? 125 : 500) % 2 == 0;
+  bool on = (!missing && server) || now / (missing ? 125 : 500) % 2 == 0;
   digitalWrite(LED_PIN, on ? LOW : HIGH);
   delay(25);
 }

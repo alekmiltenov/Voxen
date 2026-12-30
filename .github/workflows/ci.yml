@@ -57,5 +57,5 @@ jobs:
           key: platformio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
       - run: pip install platformio
       - run: g++ -std=c++11 test_motion.cpp -o test_motion && ./test_motion
-      - run: cp voxen_esp32/config.example.h voxen_esp32/config.h
+      - run: cp voxen_esp32/voxen_config.example.h voxen_esp32/voxen_config.h
       - run: pio run

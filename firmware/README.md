@@ -1,8 +1,20 @@
 # Eye camera and head sensor
 
-Use a Seeed XIAO ESP32S3 Sense with its OV2640 camera expansion board, an
-MPU6050 breakout, four jumper wires and a USB-C data cable. With power off,
-seat the camera board and wire the motion sensor.
+Use a Seeed XIAO ESP32S3 Sense with its camera expansion board (OV2640, or
+the newer OV3660 or OV5640), an MPU6050 breakout, four jumper wires and a
+USB-C data cable.
+
+> **It gets hot.** Seeed, who make the board, [warn of burns](https://wiki.seeedstudio.com/xiao_esp32s3_camera_usage/)
+> when the camera runs for a long time and report more than 70 °C on the
+> OV5640. Never let the board or the camera touch skin. Leave air around them,
+> add a heat sink, and check the temperature after an hour of use before
+> anyone wears it. This matters most for someone who cannot take it off.
+
+With power off, seat the camera board and press the included Wi-Fi antenna
+onto its connector. Without the antenna the connection is weak. Solder the
+pins, then wire the motion sensor. Pins that are only pushed in lose contact.
+
+![3V3 to VCC, GND to GND, D4 to SDA, D5 to SCL](wiring.svg)
 
 | MPU6050 | XIAO |
 | --- | --- |
@@ -15,10 +27,11 @@ seat the camera board and wire the motion sensor.
 ## Connect to the computer
 
 1. Put the computer and board on the same trusted network. The board needs
-   2.4 GHz Wi-Fi. On Windows run `ipconfig` and find the IPv4 address of the
+   2.4 GHz Wi-Fi. On Windows set this network to **Private** in **Settings >
+   Network & internet**. Then run `ipconfig` and find the IPv4 address of the
    active Wi-Fi or Ethernet adapter.
-2. Copy `voxen_esp32/config.example.h` to `voxen_esp32/config.h`. Fill in
-   the Wi-Fi name, password and computer IPv4 address (no URL prefix).
+2. Copy `voxen_esp32/voxen_config.example.h` to `voxen_esp32/voxen_config.h`.
+   Fill in the Wi-Fi name, password and computer IPv4 address (no URL prefix).
    Keep this file private. Leave the port at 8000.
 3. From the repository root run `python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000`.
    In Windows Defender Firewall with Advanced Security, choose **Inbound Rules >
@@ -28,12 +41,17 @@ seat the camera board and wire the motion sensor.
 
 ## Flash over USB
 
-- **PlatformIO** — from `firmware/` run `pio run -t upload`. Use
-  `pio device monitor` for logs.
-- **Arduino IDE** — install **esp32 by Espressif Systems** in Boards Manager
-  and **WebSockets by Markus Sattler** 2.6.1 in Library Manager. Open
-  `voxen_esp32/voxen_esp32.ino`, select **XIAO_ESP32S3**, **OPI PSRAM**,
+- **PlatformIO** — install it with `pip install platformio`. From `firmware/`
+  run `pio run -t upload`. Use `pio device monitor` for logs.
+- **Arduino IDE** — in **File > Preferences** add
+  `https://espressif.github.io/arduino-esp32/package_esp32_index.json` to the
+  additional boards manager URLs. Install **esp32 by Espressif Systems**
+  2.0.17 in Boards Manager and **WebSockets by Markus Sattler** 2.6.1 in
+  Library Manager. Open `voxen_esp32/voxen_esp32.ino`. In the **Tools** menu
+  select the board **XIAO_ESP32S3**, **PSRAM > OPI PSRAM**,
   **USB CDC On Boot > Enabled** and the USB port. Click Upload.
+
+No USB port? Hold the board's BOOT button while you plug in the cable.
 
 ## Check the connection
 

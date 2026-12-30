@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 440" role="img" aria-labelledby="t d" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+<title id="t">Wiring of the head sensor</title>
+<desc id="d">The MPU6050 is connected with four wires to the XIAO ESP32-S3 Sense: VCC to 3V3, GND to GND, SDA to D4 and SCL to D5.</desc>
+<rect width="920" height="440" rx="20" fill="#0d0e11"/>
+<rect x="350" y="84" width="180" height="254" rx="16" fill="#1b1d22" stroke="#3d424c" stroke-width="2"/>
+<rect x="410" y="66" width="60" height="34" rx="8" fill="#b9bec9"/><rect x="420" y="74" width="40" height="8" rx="4" fill="#0d0e11"/>
+<rect x="410" y="196" width="52" height="52" rx="8" fill="#262930" stroke="#3d424c" stroke-width="2"/><circle cx="436" cy="222" r="17" fill="#0d0e11" stroke="#b9bec9" stroke-width="3"/><circle cx="436" cy="222" r="8" fill="#3d424c"/><circle cx="440" cy="218" r="3" fill="#ffffff"/>
+<rect x="686" y="84" width="176" height="288" rx="16" fill="#1b1d22" stroke="#3d424c" stroke-width="2"/>
+<rect x="776" y="190" width="54" height="54" rx="6" fill="#262930" stroke="#b9bec9" stroke-width="2"/>
+<path d="M516 184H596V120H700" fill="none" stroke="#0d0e11" stroke-width="13" stroke-linejoin="round"/><path d="M516 184H596V120H700" fill="none" stroke="#ff6b5e" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M516 152H700" fill="none" stroke="#0d0e11" stroke-width="13" stroke-linejoin="round"/><path d="M516 152H700" fill="none" stroke="#cfd3da" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M364 248H316V392H668V216H700" fill="none" stroke="#0d0e11" stroke-width="13" stroke-linejoin="round"/><path d="M364 248H316V392H668V216H700" fill="none" stroke="#7cc4ff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M364 280H340V368H644V184H700" fill="none" stroke="#0d0e11" stroke-width="13" stroke-linejoin="round"/><path d="M364 280H340V368H644V184H700" fill="none" stroke="#ffd43b" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="364" cy="120" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="378" y="125" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">D0</text>
+<circle cx="364" cy="152" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="378" y="157" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">D1</text>
+<circle cx="364" cy="184" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="378" y="189" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">D2</text>
+<circle cx="364" cy="216" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="378" y="221" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">D3</text>
+<circle cx="364" cy="248" r="7" fill="#7cc4ff" stroke="#7cc4ff" stroke-width="2"/>
+<text x="378" y="253" font-size="15" fill="#ffffff" text-anchor="start" font-weight="700">D4</text>
+<circle cx="364" cy="280" r="7" fill="#ffd43b" stroke="#ffd43b" stroke-width="2"/>
+<text x="378" y="285" font-size="15" fill="#ffffff" text-anchor="start" font-weight="700">D5</text>
+<circle cx="364" cy="312" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="378" y="317" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">D6</text>
+<circle cx="516" cy="120" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="502" y="125" font-size="15" fill="#8b92a0" text-anchor="end" font-weight="400">5V</text>
+<circle cx="516" cy="152" r="7" fill="#cfd3da" stroke="#cfd3da" stroke-width="2"/>
+<text x="502" y="157" font-size="15" fill="#ffffff" text-anchor="end" font-weight="700">GND</text>
+<circle cx="516" cy="184" r="7" fill="#ff6b5e" stroke="#ff6b5e" stroke-width="2"/>
+<text x="502" y="189" font-size="15" fill="#ffffff" text-anchor="end" font-weight="700">3V3</text>
+<circle cx="516" cy="216" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="502" y="221" font-size="15" fill="#8b92a0" text-anchor="end" font-weight="400">D10</text>
+<circle cx="516" cy="248" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="502" y="253" font-size="15" fill="#8b92a0" text-anchor="end" font-weight="400">D9</text>
+<circle cx="516" cy="280" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="502" y="285" font-size="15" fill="#8b92a0" text-anchor="end" font-weight="400">D8</text>
+<circle cx="516" cy="312" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="502" y="317" font-size="15" fill="#8b92a0" text-anchor="end" font-weight="400">D7</text>
+<circle cx="700" cy="120" r="7" fill="#ff6b5e" stroke="#ff6b5e" stroke-width="2"/>
+<text x="714" y="125" font-size="15" fill="#ffffff" text-anchor="start" font-weight="700">VCC</text>
+<circle cx="700" cy="152" r="7" fill="#cfd3da" stroke="#cfd3da" stroke-width="2"/>
+<text x="714" y="157" font-size="15" fill="#ffffff" text-anchor="start" font-weight="700">GND</text>
+<circle cx="700" cy="184" r="7" fill="#ffd43b" stroke="#ffd43b" stroke-width="2"/>
+<text x="714" y="189" font-size="15" fill="#ffffff" text-anchor="start" font-weight="700">SCL</text>
+<circle cx="700" cy="216" r="7" fill="#7cc4ff" stroke="#7cc4ff" stroke-width="2"/>
+<text x="714" y="221" font-size="15" fill="#ffffff" text-anchor="start" font-weight="700">SDA</text>
+<circle cx="700" cy="248" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="714" y="253" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">XDA</text>
+<circle cx="700" cy="280" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="714" y="285" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">XCL</text>
+<circle cx="700" cy="312" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="714" y="317" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">AD0</text>
+<circle cx="700" cy="344" r="7" fill="#0d0e11" stroke="#6d7480" stroke-width="2"/>
+<text x="714" y="349" font-size="15" fill="#8b92a0" text-anchor="start" font-weight="400">INT</text>
+<text x="440" y="40" font-size="20" fill="#ffffff" text-anchor="middle" font-weight="700">XIAO ESP32-S3 Sense</text>
+<text x="774" y="40" font-size="20" fill="#ffffff" text-anchor="middle" font-weight="700">MPU6050</text>
+<text x="774" y="64" font-size="15" fill="#b9bec9" text-anchor="middle" font-weight="400">head sensor</text>
+<text x="40" y="128" font-size="24" fill="#ffffff" text-anchor="start" font-weight="700">Four wires</text>
+<path d="M42 167h30" stroke="#ff6b5e" stroke-width="5" stroke-linecap="round"/>
+<text x="88" y="172" font-size="17" fill="#ffffff" text-anchor="start" font-weight="600">3V3 → VCC</text>
+<text x="212" y="172" font-size="15" fill="#b9bec9" text-anchor="start" font-weight="400">power</text>
+<path d="M42 205h30" stroke="#cfd3da" stroke-width="5" stroke-linecap="round"/>
+<text x="88" y="210" font-size="17" fill="#ffffff" text-anchor="start" font-weight="600">GND → GND</text>
+<text x="212" y="210" font-size="15" fill="#b9bec9" text-anchor="start" font-weight="400">ground</text>
+<path d="M42 243h30" stroke="#7cc4ff" stroke-width="5" stroke-linecap="round"/>
+<text x="88" y="248" font-size="17" fill="#ffffff" text-anchor="start" font-weight="600">D4 → SDA</text>
+<text x="212" y="248" font-size="15" fill="#b9bec9" text-anchor="start" font-weight="400">data</text>
+<path d="M42 281h30" stroke="#ffd43b" stroke-width="5" stroke-linecap="round"/>
+<text x="88" y="286" font-size="17" fill="#ffffff" text-anchor="start" font-weight="600">D5 → SCL</text>
+<text x="212" y="286" font-size="15" fill="#b9bec9" text-anchor="start" font-weight="400">clock</text>
+<text x="40" y="338" font-size="14" fill="#b9bec9" text-anchor="start" font-weight="400">Seen from above, USB at the top.</text>
+<text x="40" y="360" font-size="14" fill="#b9bec9" text-anchor="start" font-weight="400">Unplug USB before wiring.</text>
+</svg>
