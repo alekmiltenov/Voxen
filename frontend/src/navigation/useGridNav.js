@@ -21,7 +21,8 @@ export function useGridNav(rows, { start, onBack } = {}) {
   const elements = useRef(new Map())
   const reachable = usable(rows)
   const focus = settle(reachable, saved)
-  if (focus.id !== saved.id) setFocus(focus) // so that it does not jump back when the item returns
+  // Keeps the place as well: when the item disappears the focus stays near, and it does not jump back when it returns.
+  if (focus.id !== saved.id || focus.row !== saved.row || focus.col !== saved.col) setFocus(focus)
 
   const onCommand = useEffectEvent((command) => {
     if (command === 'BACK') return onBack?.()
@@ -65,7 +66,7 @@ export function useGridNav(rows, { start, onBack } = {}) {
         onFocus: () => id !== focus.id && setFocus({ id, picked: true }),
         onClick(event) {
           flash(event.currentTarget)
-          setFocus({ id, picked: true, turns: TURNS })
+          setFocus(settle(reachable, { id, picked: true, turns: TURNS }))
           run()
         },
       }
