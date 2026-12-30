@@ -20,7 +20,7 @@ flowchart LR
   subgraph Server["Local server: backend/"]
     G[Gaze CNN<br/>eye_tracking/]
     H[Head tilt]
-    S[Suggestions<br/>language model + your own habits]
+    S[Suggestions<br/>language model + common phrases<br/>+ your own habits]
     D[(Learned words)]
   end
   W --> M --> I
@@ -40,6 +40,7 @@ need it.
 | --- | --- |
 | `backend/` | FastAPI server. Run from the repository root: `python -m uvicorn backend.main:app` |
 | `eye_tracking/` | The gaze model: collect data, train, predict |
+| `phrases/` | Everyday messages, so that suggestions are useful from the first day |
 | `firmware/` | Sketch for the XIAO ESP32-S3 Sense, see [firmware.md](firmware.md) |
 | `frontend/` | React app. The server delivers the built app at `/` |
 

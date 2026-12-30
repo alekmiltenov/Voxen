@@ -2,12 +2,13 @@ import asyncio
 import logging
 import os
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Query, Request, WebSocket
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from backend.store import DATA, followers
 from backend.streams import duplex, latest
 
 router = APIRouter()
@@ -30,14 +31,15 @@ DEFAULTS = [
     "My",
 ]
 WORD = re.compile("[a-zA-Z]+(?:'[a-zA-Z]+)*")
-COMMON = """a about after again all also am an and any are as ask at away back be because been
-before better big bring but by call can change come could day did do does don't down drink
-eat feel find for from get give go good had has have he help her here him his home how
-I if in into is it just know last let like little look make me more my need new no not
-now of on one only open or other out over pain people please put really right say see she
-so some something still take tell thank that the their them then there they this time to
-today too turn up use very want was water way we well were what when where which who why
-will with would yes you your""".strip().split()
+# Shown to the language model before the person's words, so that it expects this kind of talk.
+LEAD = "I need some water. Can you help me? My back hurts. Please turn on the TV. I am cold."
+# What people commonly say, so that suggestions are useful before Voxen knows the person.
+COMMON = Counter()
+FOLLOWERS = defaultdict(Counter)
+for line in (DATA.parent / "phrases" / "common.txt").read_text("utf-8").splitlines():
+    COMMON.update(line.split())
+    for before, word in followers(line.split()):
+        FOLLOWERS[before][word] += 1
 
 
 def display(word):
@@ -90,51 +92,36 @@ class LanguageModel:
             except OSError:
                 if not local:
                     raise
-        self.starts = {
-            i: t[1:]
+        starts = {
+            t[1:]: i
             for t, i in self.tokenizer.get_vocab().items()
             if t.startswith("Ġ") and WORD.fullmatch(t[1:])
         }
+        self.starts, self.ids = list(starts), torch.tensor(list(starts.values()))
 
     def predict(self, words, prefix):
         import torch
 
         with torch.inference_mode():
-            ids = self.tokenizer.encode(" ".join(words) or ".", return_tensors="pt")[
-                :, -64:
-            ]
+            text = self.tokenizer.bos_token + " ".join([LEAD, *words])
+            ids = self.tokenizer.encode(text, return_tensors="pt")
             out = self.model(ids, use_cache=True, logits_to_keep=1)
-            logits = out.logits[0, -1]
-            if prefix:
-                allowed = [
-                    i
-                    for i, w in self.starts.items()
-                    if w.lower().startswith(prefix) or prefix.startswith(w.lower())
-                ]
-                if not allowed:
-                    return []
-                indices = torch.tensor(allowed)
-                best = indices[logits[indices].topk(min(10, len(indices))).indices]
-            else:
-                best = torch.tensor(
-                    [i for i in logits.topk(100).indices.tolist() if i in self.starts][
-                        :10
-                    ],
-                    dtype=torch.long,
-                )
-            if not len(best):
+            chances = out.logits[0, -1][self.ids].softmax(0)
+            fits = [
+                i
+                for i, start in enumerate(self.starts)
+                if start.lower().startswith(prefix) or prefix.startswith(start.lower())
+            ]
+            if not fits:
                 return []
-            starts = list(
-                zip(
-                    [self.starts[i] for i in best.tolist()],
-                    logits[best].softmax(0).tolist(),
-                )
-            )
+            top = chances[fits].topk(min(10, len(fits)))
+            best = [fits[i] for i in top.indices.tolist()]
+            starts = list(zip([self.starts[i] for i in best], top.values.tolist()))
 
             def pieces():
                 cache = out.past_key_values
                 cache.batch_repeat_interleave(len(best))
-                tokens = best[:, None]
+                tokens = self.ids[best][:, None]
                 for _ in range(4):
                     step = self.model(tokens, past_key_values=cache, use_cache=True)
                     tokens = step.logits[:, -1].argmax(-1, keepdim=True)
@@ -182,33 +169,39 @@ def rank(store, words, prefix, model, limit):
             names[key] = display(word)
             scores[key] += score
 
+    guesses = []
     if model is not None and (words or prefix):
         try:
-            for word, score in model.predict(words, prefix):
-                add(word, score)
+            guesses = model.predict(words, prefix)
         except Exception:
             logging.getLogger(__name__).exception("Could not predict the next word.")
-    if prefix and model is not None:
-        for i, word in enumerate(COMMON):
-            add(word, 0.01 / (1 + i / 100))
-    if not words or model is None:
+    for word, score in guesses:
+        add(word, 0.8 * score)
+    total = COMMON.total()
+    for word, count in COMMON.items():
+        add(word, 0.2 * count / total)
+    if not words:
         for i, item in enumerate(starters(store, 32)):
             add(item["word"], 0.1 / (1 + i))
     with store.lock:
-        if prefix or model is None:
+        if prefix:
             for word, count in store.vocab.items():
                 add(word, 0.04 * count / (count + 3))
-        # Treat the broader distribution as prior observations for each narrower context.
-        for n, prior in [(1, 24), (2, 12)]:
-            if len(words) < n:
-                break
-            context = " ".join(words[-n:]).lower()
-            counts = store.ngrams.get(context, {})
-            total = sum(counts.values())
-            for key in scores:
-                scores[key] *= prior / (prior + total)
-            for word, count in counts.items():
-                add(word, count / (prior + total))
+        # Then what follows the last word and the last two words: for everyone, then for this
+        # person. The strength says how many observations the ranking so far is worth.
+        for source, strengths in (
+            (FOLLOWERS, (100, 25) if guesses else (5, 3)),
+            (store.ngrams, (24, 12)),
+        ):
+            for n, strength in enumerate(strengths, 1):
+                counts = source.get(" ".join(words[-n:]).lower())
+                if len(words) < n or not counts:
+                    continue
+                total = sum(counts.values())
+                for key in scores:
+                    scores[key] *= strength / (strength + total)
+                for word, count in counts.items():
+                    add(word, count / (strength + total))
     return [
         {"word": names[key], "score": round(score, 6)}
         for key, score in scores.most_common(limit)
@@ -217,6 +210,12 @@ def rank(store, words, prefix, model, limit):
 
 class Sentence(BaseModel):
     words: list[str] = Field(max_length=256)
+
+    @field_validator("words")
+    @classmethod
+    def split(cls, words):
+        # "I need" is one tile but two words, and a typed word can end with a full stop.
+        return WORD.findall(" ".join(words).replace("’", "'"))
 
 
 class Suggestion(Sentence):
@@ -232,9 +231,7 @@ def get_starters(request: Request, limit: int = Query(12, ge=1, le=64)):
 
 @router.post("/api/vocab/sentence")
 def sentence(request: Request, body: Sentence):
-    words = [
-        word.strip() for word in body.words if valid(word.strip()) and len(word) <= 64
-    ]
+    words = [word for word in body.words if valid(word) and len(word) <= 64]
     request.app.state.store.learn(words)
     return {"stored": len(words)}
 

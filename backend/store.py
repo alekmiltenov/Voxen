@@ -9,6 +9,13 @@ from threading import RLock
 DATA = Path(__file__).resolve().parents[1] / "data"
 
 
+def followers(words):
+    """Every word together with the one word and the two words before it."""
+    for i, word in enumerate(words):
+        for n in range(1, min(i, 2) + 1):
+            yield " ".join(words[i - n : i]).lower(), word
+
+
 class Store:
     def __init__(self):
         self.lock = RLock()
@@ -71,10 +78,8 @@ class Store:
         if not words:
             return
         rows = Counter([("starter_words", "", words[0])])
-        for i, word in enumerate(words):
-            rows["vocabulary", "", word] += 1
-            for n in range(1, min(i, 2) + 1):
-                rows["ngrams", " ".join(words[i - n : i]).lower(), word] += 1
+        rows.update(("vocabulary", "", word) for word in words)
+        rows.update(("ngrams", *pair) for pair in followers(words))
         with self.lock:
             now = datetime.now(UTC)
             if self.kind == "sqlite":

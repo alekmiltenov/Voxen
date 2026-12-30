@@ -1,8 +1,10 @@
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
 
+from backend import suggestions
 from backend.store import Store
 from backend.suggestions import complete, rank, starters
 
@@ -30,7 +32,19 @@ class Fake:
         )
 
 
-def test_whole_words_and_habits(store):
+def test_useful_before_the_model_is_ready_and_the_person_is_known(store):
+    def results(text, prefix=""):
+        return [s["word"] for s in rank(store, text.split(), prefix, None, 8)]
+
+    assert {"to", "help", "water"} <= set(results("I need"))
+    assert results("I need", "w")[0] == "water"
+    assert "Help" in results("", "h")
+
+
+def test_whole_words_and_habits(store, monkeypatch):
+    monkeypatch.setattr(suggestions, "COMMON", Counter())
+    monkeypatch.setattr(suggestions, "FOLLOWERS", {})
+
     def results(prefix=""):
         return [v["word"] for v in rank(store, ["I", "need"], prefix, Fake(), 8)]
 
