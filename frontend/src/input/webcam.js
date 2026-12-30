@@ -33,15 +33,17 @@ function readFace(result, head) {
   return { x, y, left, right, closed: Math.max(left, right) > 0.45 }
 }
 
-function start(report, options) {
-  const head = this === webcamHead
+function start(report, options, head = false) {
   const blink = createBlink()
   const samples = []
   let stopped = false
   let stream, face, frame, last, center, previous, limits
   let since = performance.now()
+  let stale
 
   function lost() {
+    clearTimeout(stale)
+    since = performance.now()
     blink(null, performance.now())
     samples.length = 0
     live.set(null)
@@ -50,6 +52,8 @@ function start(report, options) {
 
   function process(point, now) {
     if (!point) return lost()
+    clearTimeout(stale)
+    stale = setTimeout(lost, 500)
     const pressed = blink(point, now)
     const { points, middle, shift, selectBy } = options()
     if (!points) {
@@ -86,6 +90,7 @@ function start(report, options) {
     stream?.getTracks().forEach((track) => track.stop())
     face?.close()
     face = null
+    clearTimeout(stale)
     clearTimeout(timeout)
     centering.set(false)
     live.set(null)
@@ -112,7 +117,7 @@ function start(report, options) {
     if (!guide.get() && options().points && !options().trained) centerAgain()
     const track = stream.getVideoTracks()[0]
     track.onended = () => fail({ name: 'NotReadableError' })
-    track.onmute = lost
+    track.onmute = () => !stopped && lost
     document.addEventListener('visibilitychange', lost)
     const look = (now) => {
       try {
@@ -142,5 +147,5 @@ const points = Object.fromEntries(steps.map((key) => [key, { x: 0, y: 0, dx: 0, 
 const defaults = { points, trained: false, middle: 0.05, shift: 0 }
 const camera = { start, detail: 'with the webcam', lost: 'The webcam does not see your face', camera: true }
 export const webcam = { ...camera, label: 'Eyes', icon: Webcam, defaults }
-export const webcamHead = { ...camera, label: 'Head', icon: ScanFace, defaults }
+export const webcamHead = { ...camera, label: 'Head', icon: ScanFace, defaults, start: (report, options) => start(report, options, true) }
 export const blink = { ...camera, label: 'Blink', icon: EyeClosed, scanning: true }

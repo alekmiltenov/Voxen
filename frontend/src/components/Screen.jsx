@@ -22,7 +22,7 @@ export function Screen({ title, note, nav, direct, children }) {
   const hears = useStore(signal)
   const isSilent = useStore(needsClick)
   const error = useStore(cameraError)
-  const remark = error || !hears ? error || lost : lost && isSilent ? 'Click once to turn the voice on' : note
+  const remark = error || (!hears ? lost : lost && isSilent ? 'Click once to turn the voice on' : note)
 
   return (
     <main className="screen" data-direct={direct}>

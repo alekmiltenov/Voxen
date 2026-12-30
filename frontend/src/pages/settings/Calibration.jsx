@@ -15,11 +15,11 @@ function Field() {
   const { offset, limits, direction } = point
   const x = offset.x / (offset.x < 0 ? limits.LEFT : limits.RIGHT)
   const y = offset.y / (offset.y < 0 ? limits.UP : limits.DOWN)
-  const position = (n) => Math.min(93, Math.max(-93, n * 40))
+  const position = (n, edge) => Math.min(edge, Math.max(-edge, n * 40))
   return <>
     <svg className="field" viewBox="-150 -100 300 200" aria-label="Movement and thresholds">
       <path d="M-40 -100V100 M40 -100V100 M-150 -40H150 M-150 40H150" stroke="var(--secondary)" strokeDasharray="4" />
-      <circle cx={position(x * 2 / 3) * 1.5} cy={position(y)} r="7" fill="var(--amber)" />
+      <circle cx={position(x, 143)} cy={position(y, 93)} r="7" fill="var(--amber)" />
     </svg>
     <p>{direction} · x {point.x.toFixed(2)} · y {point.y.toFixed(2)}</p>
   </>

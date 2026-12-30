@@ -4,7 +4,7 @@ import { cameraError, centering, guide, live } from '../../input/webcam.js'
 import { useGridNav } from '../../navigation/useGridNav.js'
 import { change, settings, useSettings } from '../../settings.js'
 import { useStore } from '../../store.js'
-import { sayLabel } from '../../talk/speak.js'
+import { speak } from '../../talk/speak.js'
 import { Rows } from '../../components/Tile.jsx'
 
 const arrows = { LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓', CENTER: '●' }
@@ -18,6 +18,7 @@ function save(points) {
 export function Guide({ start }) {
   const { mode, previousMode, [mode]: values } = useSettings()
   const error = useStore(cameraError)
+  const [waiting, setWaiting] = useState(!live.get())
   const [points, setPoints] = useState(values.points)
   const [queue, setQueue] = useState(start === 'practice' ? steps.slice(1) : start === 'all' ? steps : [start])
   const [practice, setPractice] = useState(start === 'practice')
@@ -28,7 +29,7 @@ export function Guide({ start }) {
   const blinking = mode === 'blink'
   const action = mode === 'webcamHead' ? 'Turn your head' : 'Look'
   const instruction = blinking ? 'Blink slowly three times' : key && `${action} ${key === 'CENTER' ? 'straight ahead' : key.toLowerCase()}`
-  const message = error || failed || (!key ? 'Practice complete' : instruction)
+  const message = error || failed || (waiting ? 'Face the camera' : !key ? 'Practice complete' : instruction)
   const retry = () => {
     setFailed('')
     setCount(0)
@@ -51,10 +52,19 @@ export function Guide({ start }) {
 
   useEffect(() => {
     centering.set(false)
-    sayLabel(message)
+    speak(message, () => {})
     if (!key || failed || error) {
       const timer = setTimeout(close, key ? 15000 : 1800)
       return () => clearTimeout(timer)
+    }
+    if (waiting) {
+      const ready = () => live.get() && setWaiting(false)
+      const unsubscribe = live.subscribe(ready)
+      const timer = setTimeout(close, 15000)
+      return () => {
+        unsubscribe()
+        clearTimeout(timer)
+      }
     }
     const samples = []
     let hits = 0
@@ -80,7 +90,7 @@ export function Guide({ start }) {
     const timer = setTimeout(() => {
       if (practice || blinking) return setFailed(blinking ? 'Try closing both eyes for half a second.' : `Could not recognise ${key.toLowerCase()}.`)
       const point = measure(samples)
-      if (!point) return setFailed('Too few clear frames. Face the camera and try again.')
+      if (!point || !live.get()) return setFailed('Too few clear frames. Face the camera and try again.')
       const next = { ...points, [key]: point }
       setPoints(next)
       if (queue.length > 1) return setQueue(queue.slice(1))
@@ -97,7 +107,7 @@ export function Guide({ start }) {
       clearTimeout(timer)
       unsubscribe()
     }
-  }, [blinking, error, failed, key, message, points, practice, queue, start])
+  }, [blinking, error, failed, key, message, points, practice, queue, start, waiting])
 
   useEffect(() => {
     if (!matched) return
@@ -113,7 +123,7 @@ export function Guide({ start }) {
       <p>{blinking ? `${count} of 3` : practice ? 'Practice' : 'Calibration'}</p>
       <div className="guide-field">
         <h2 role="status">{message}</h2>
-        {!failed && !error && key && <strong data-point={practice || blinking ? 'CENTER' : key}>
+        {!waiting && !failed && !error && key && <strong data-point={practice || blinking ? 'CENTER' : key}>
           {matched ? '✓' : blinking ? count : practice ? arrows[key] : '●'}
         </strong>}
       </div>
