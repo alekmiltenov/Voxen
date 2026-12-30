@@ -19,6 +19,16 @@ LOCAL = build_opener(
 )  # a school's or company's proxy cannot reach this computer
 
 
+def fits(python):
+    """Whether .venv works. A first start that was interrupted leaves it without pip, and an update of Python breaks it."""
+    code = "import pip, sys; sys.exit(sys.version_info < (3, 11))"
+    try:
+        result = subprocess.run([python, "-c", code], capture_output=True, check=False)
+    except OSError:  # there is none yet
+        return False
+    return result.returncode == 0
+
+
 def prepare():
     if sys.version_info < (3, 11):  # noqa: UP036 - runs before installation
         raise SystemExit("Install Python 3.11 or newer.")
@@ -32,9 +42,9 @@ def prepare():
     python = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     requirements = ROOT / "requirements.txt"
     installed = ENV / "requirements.txt"
-    if not installed.exists():  # also after a first start that was interrupted
+    if not fits(python):
         print("Preparing Voxen. The first time this takes some minutes.", flush=True)
-        subprocess.run([sys.executable, "-m", "venv", ENV], check=True)
+        subprocess.run([sys.executable, "-m", "venv", "--clear", ENV], check=True)
     if not installed.exists() or installed.read_bytes() != requirements.read_bytes():
         subprocess.run([python, "-m", "pip", "install", "-r", requirements], check=True)
         shutil.copyfile(requirements, installed)
@@ -81,12 +91,14 @@ def main():
         ],
         cwd=ROOT,
     )
+    is_open = False
     try:
-        while server.poll() is None and not answers():
-            time.sleep(0.1)
-        if server.poll() is None:
-            webbrowser.open(URL)
-        raise SystemExit(server.wait())
+        while server.poll() is None:  # on Windows, Ctrl+C cannot interrupt wait()
+            if not is_open and answers():
+                webbrowser.open(URL)
+                is_open = True
+            time.sleep(0.2)
+        raise SystemExit(server.returncode)
     except KeyboardInterrupt:
         pass
     finally:
