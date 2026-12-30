@@ -25,28 +25,31 @@ function findVoices() {
   return navigator.onLine ? voices : voices.filter((voice) => voice.localService)
 }
 
-function utter(text, voices) {
+function utterance(text, voices) {
   const { voice, rate, pitch } = settings.get()
   const english = voices.filter(({ lang }) => lang.startsWith('en'))
   const chosen = voices.find(({ voiceURI }) => voiceURI === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? voices[0]
-  const utterance = Object.assign(new SpeechSynthesisUtterance(text), { voice: chosen, lang: chosen.lang, rate, pitch })
+  return Object.assign(new SpeechSynthesisUtterance(text), { voice: chosen, lang: chosen.lang, rate, pitch })
+}
+
+function utter(words) {
   if (voiceOf.speaking || voiceOf.pending) voiceOf.cancel()
-  voiceOf.speak(utterance)
-  return utterance
+  voiceOf.speak(words)
 }
 
 function say(text, voices, onSilent) {
   if (!voices.length) return onSilent('This browser has no voice')
-  const utterance = (sentence = utter(text, voices))
-  const end = () => utterance === sentence && (sentence = null)
-  utterance.onend = end
-  utterance.onerror = ({ error }) => {
+  const words = (sentence = utterance(text, voices))
+  const end = () => words === sentence && (sentence = null)
+  words.onend = end
+  words.onerror = ({ error }) => {
     end()
     if (error === 'canceled' || error === 'interrupted') return
     const local = voices.filter((voice) => voice.localService)
-    if (local.length && !utterance.voice.localService) return say(text, local, onSilent)
+    if (local.length && !words.voice.localService) return say(text, local, onSilent)
     onSilent(error === 'not-allowed' ? 'The browser stays silent until the first click or key' : 'The voice did not work')
   }
+  utter(words) // last, because Chrome can refuse before this returns
 }
 
 // onSilent(why) is called if nobody can hear it. Usually the sentence is then shown large.
@@ -69,5 +72,5 @@ export function hush() {
 // For the spoken focus. It never interrupts a sentence.
 export function sayLabel(text) {
   const voices = findVoices()
-  if (text && !sentence && voices.length) utter(text, voices)
+  if (text && !sentence && voices.length) utter(utterance(text, voices))
 }

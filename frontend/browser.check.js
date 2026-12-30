@@ -253,6 +253,14 @@ describe('the alarm', { concurrency: true }, () => {
   })
 })
 
+test('a sentence that the browser refuses to say is shown large', async () => {
+  const page = await open('speak')
+  // Chrome does so inside speak() until the first click or key, which somebody who looks or tilts never makes.
+  await page.evaluate(() => (speechSynthesis.speak = (utterance) => utterance.onerror?.({ error: 'not-allowed' })))
+  for (const name of ['I need', 'help', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
+  assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /until the first click or key[^]*I need help/)
+})
+
 test('a value that the server uses but could not save is shown, with the reason', async () => {
   const page = await open('settings/control', { mode: 'head' })
   let tilt = { alpha: 0.5, threshold: 0.35, deadzone: 0.2 }
