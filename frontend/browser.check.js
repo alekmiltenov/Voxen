@@ -42,6 +42,20 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   return page
 }
 
+// Somebody who tilts the head. The returned function holds a direction for some milliseconds.
+async function wearHeadset(page) {
+  const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
+  await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
+  await page.reload() // finds the server
+  const socket = await connected
+  return async (command, ms) => {
+    for (let passed = 0; passed < ms; passed += 50) {
+      socket.send(JSON.stringify({ command }))
+      await page.clock.runFor(50)
+    }
+  }
+}
+
 async function assertAll(page, reached) {
   const missed = await page.evaluate((reached) => buttons().filter((_, i) => !reached.includes(i)).map(nameOf), [...reached])
   assert.deepEqual(missed, [], 'not reached')
@@ -151,24 +165,14 @@ test('an alert that fails after its screen was left is still shown, also on a ph
 test('a failed alert is closed only by a direction that was begun after its first second', async () => {
   const page = await open('emergency', { mode: 'head' })
   let alert
-  const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
-  await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
   await page.context().route(/\/api\/emergency/, (route) => (alert = route))
-  await page.reload() // finds the server
-  const socket = await connected
-  const tilt = (command) => socket.send(JSON.stringify({ command }))
+  const hold = await wearHeadset(page)
   await page.evaluate(() => (speechSynthesis.getVoices = () => []))
   await page.getByRole('button', { name: 'Send the alert' }).click()
   await page.evaluate(() => (location.hash = '#/speak'))
   for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
   await page.clock.runFor(4000) // this sentence is shown large now, and is about to be closed when the alert fails
   const progress = () => page.evaluate(() => Number(document.documentElement.style.getPropertyValue('--progress')))
-  const hold = async (direction, ms) => {
-    for (let passed = 0; passed < ms; passed += 50) {
-      tilt(direction)
-      await page.clock.runFor(50)
-    }
-  }
   const fail = async () => {
     await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
     await page.locator('.large-text', { hasText: 'NOT sent' }).waitFor()
@@ -208,6 +212,21 @@ test('a failed alert is not closed by a key, a tap or a resting pointer that cam
   assert.equal(await close.count(), 1)
   await page.keyboard.press('Enter')
   await close.waitFor({ state: 'detached', timeout: 2000 })
+})
+
+test('a resting pointer selects nothing behind an alert that comes up', async () => {
+  const page = await open('emergency', { rest: true })
+  let alert
+  await page.context().route(/\/api\/emergency/, (route) => (alert = route))
+  await page.getByRole('button', { name: 'Send the alert' }).click()
+  await page.evaluate(() => (location.hash = '#/'))
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Phrases' }).hover()
+  await page.clock.runFor(500)
+  await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
+  await page.locator('.large-text').waitFor()
+  await page.clock.runFor(3000)
+  assert.equal(await page.evaluate(() => location.hash), '#/')
 })
 
 test('no sentence covers an alert that may have failed', async () => {
@@ -284,6 +303,15 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     await page.getByRole('button', { name: 'No, go back' }).tap()
     await page.locator('.large-text').waitFor({ state: 'detached', timeout: 2000 })
     assert.equal(await input(page), 'Settings. Input: Head tilt')
+  })
+
+  test('reading the question is no answer', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    const hold = await wearHeadset(page)
+    await page.getByRole('button', { name: 'Select with: Middle' }).click()
+    await hold('LEFT', 300)
+    await hold('CENTER', 4000)
+    assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
   })
 
   test('one that works can be kept', async () => {
