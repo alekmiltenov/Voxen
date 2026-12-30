@@ -77,6 +77,9 @@ class Camera(Sensor):
         while len(self.history) > self.settings.stable_window_size:
             self.history.popleft()
         winner, count = Counter(row[0] for row in self.history).most_common(1)[0]
+        if count * 2 <= self.settings.stable_window_size:
+            self.output.publish(NONE)  # a blink, or the first picture after a pause
+            return
         votes = [row for row in self.history if row[0] == winner]
         self.output.publish(
             {

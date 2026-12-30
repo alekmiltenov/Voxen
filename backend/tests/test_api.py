@@ -183,10 +183,15 @@ def test_camera(client):
     jpeg = b"\xff\xd8fake\xff\xd9"
     with client.websocket_connect("/ws/predict") as out:
         with client.websocket_connect("/ws/esp32/camera") as cam:
+            for end in (b"", bytes(4)):
+                cam.send_bytes(jpeg + end)
+                assert out.receive_json() == gaze.NONE  # one picture is not enough
+                cam.send_bytes(jpeg + end)
+                assert out.receive_json()["name"] == "LEFT"
+                assert out.receive_json() == gaze.NONE  # no picture for a second
             cam.send_bytes(jpeg)
-            assert out.receive_json()["name"] == "LEFT"
-            assert out.receive_json() == gaze.NONE
-            cam.send_bytes(jpeg + bytes(4))
+            out.receive_json()
+            cam.send_bytes(jpeg)
             assert out.receive_json()["ready"]
         assert out.receive_json() == gaze.NONE
 
@@ -195,12 +200,21 @@ def test_gaze_ends_also_when_the_limit_was_lowered_meanwhile():
     seen = []
     camera = gaze.Camera({})
     camera.output.publish = seen.append
-    for confidence in (0.9, 0.1, 0.1):
+    for confidence in (0.9, 0.9, 0.1, 0.1):
         camera.smooth(1, "LEFT", confidence)
     assert seen[-1]["name"] == "LEFT"
     camera.settings = gaze.Settings(low_conf_reset_frames=1)
     camera.smooth(1, "LEFT", 0.1)
     assert seen[-1] == gaze.NONE
+
+
+def test_a_single_picture_is_no_direction():
+    seen = []
+    camera = gaze.Camera({})
+    camera.output.publish = lambda out: seen.append(out["name"])
+    for label in (4, 5, 5, 5, 4, 5, 5, 4, 4):  # a blink looks like "down"
+        camera.smooth(label, {4: "DOWN", 5: "CENTER"}[label], 0.9)
+    assert seen == ["NONE", "NONE", *["CENTER"] * 6, "DOWN"]
 
 
 def test_reconnect(client):
