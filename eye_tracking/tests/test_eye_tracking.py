@@ -1,0 +1,166 @@
+"""Fast tests for eye_tracking: grouping, single preprocessing, model interface, and drawing."""
+
+import threading
+
+import cv2
+import numpy as np
+import pytest
+import torch
+from websockets.sync.server import serve
+
+from eye_tracking import collect, model, train
+from eye_tracking import predict as live_predict
+
+
+def test_group_folds_never_split_a_block_and_cover_every_direction():
+    # 3 blocks per direction (15 blocks total, uneven sizes)
+    labels = []
+    blocks = []
+    block_id = 0
+    for cls in range(model.NUM_CLASSES):
+        for size in (10, 5, 3):
+            labels.extend([cls] * size)
+            blocks.extend([block_id] * size)
+            block_id += 1
+
+    labels_arr = np.array(labels, dtype=np.int64)
+    blocks_arr = np.array(blocks, dtype=np.int64)
+    folds = train.make_group_folds(labels_arr, blocks_arr, n_folds=3)
+
+    assert len(folds) == 3
+    seen_val = []
+    for tr_idx, val_idx in folds:
+        tr_blocks = set(blocks_arr[tr_idx].tolist())
+        val_blocks = set(blocks_arr[val_idx].tolist())
+        assert tr_blocks.isdisjoint(val_blocks)
+        assert set(labels_arr[tr_idx].tolist()) == set(range(model.NUM_CLASSES))
+        assert set(labels_arr[val_idx].tolist()) == set(range(model.NUM_CLASSES))
+        seen_val.extend(val_idx.tolist())
+
+    assert sorted(seen_val) == list(range(len(labels)))
+
+
+def test_stored_picture_is_not_prepared_twice(tmp_path, monkeypatch):
+    # A low-contrast gradient would change drastically if equalizeHist ran a second time.
+    raw = np.linspace(40, 90, model.IMG_H * model.IMG_W, dtype=np.uint8).reshape(model.IMG_H, model.IMG_W)
+    prepared = model.preprocess_eye_frame(raw)
+
+    db_path = tmp_path / "gaze.db"
+    conn = collect.init_db(db_path)
+    collect.save_frame(conn, 1, prepared)
+    collect.save_frame(conn, 2, raw)
+    conn.commit()
+    conn.close()
+
+    def forbid_preprocess(_frame):
+        raise AssertionError("preprocess_eye_frame must not run when loading stored frames")
+
+    monkeypatch.setattr(train, "preprocess_eye_frame", forbid_preprocess)
+    imgs, labels, blocks = train.load_frames(db_path)
+
+    assert labels == [0, 1]
+    assert blocks == [0, 1]
+    assert np.array_equal(imgs[0], prepared)
+    assert np.array_equal(imgs[1], raw)
+
+
+def test_load_frames_splits_blocks_on_pause_and_label_change(tmp_path):
+    db_path = tmp_path / "blocks.db"
+    conn = collect.init_db(db_path)
+    _, png = cv2.imencode(".png", np.zeros((model.IMG_H, model.IMG_W), dtype=np.uint8))
+    blob = png.tobytes()
+    rows = [
+        (1, blob, "2026-04-11 10:00:00"),
+        (1, blob, "2026-04-11 10:00:01"),
+        (1, blob, "2026-04-11 10:00:10"),  # > 3s pause -> new block
+        (2, blob, "2026-04-11 10:00:11"),  # label change -> new block
+    ]
+    conn.executemany("INSERT INTO frames (label, image, ts) VALUES (?, ?, ?)", rows)
+    conn.commit()
+    conn.close()
+
+    _, labels, blocks = train.load_frames(db_path)
+    assert labels == [0, 0, 0, 1]
+    assert blocks == [0, 0, 1, 2]
+
+
+def test_shipped_model_loads_and_predict_returns_valid_label_and_probability():
+    assert model.MODEL_PATH.exists()
+    state = torch.load(model.MODEL_PATH, map_location="cpu", weights_only=True)
+    assert isinstance(state, dict) and state
+
+    net = model.load_model()
+    bgr = np.full((120, 160, 3), 80, dtype=np.uint8)
+    bgr[40:80, 60:100] = 200
+    label, confidence = model.predict(net, bgr)
+
+    assert isinstance(label, int)
+    assert label in model.LABELS
+    assert isinstance(confidence, float)
+    assert 0.0 <= confidence <= 1.0
+
+
+def test_collect_and_predict_draw_without_windows():
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+
+    collected = collect.draw(frame, {1: 10, 2: 85}, "saved LEFT", 0.0)
+    assert collected.shape == frame.shape
+    assert collected.dtype == np.uint8
+    assert not np.array_equal(collected, frame)
+
+    predicted = live_predict.draw(frame, 3, 0.82)
+    assert predicted.shape == frame.shape
+    assert predicted.dtype == np.uint8
+    assert not np.array_equal(predicted, frame)
+
+
+def test_collect_db_helpers_roundtrip(tmp_path):
+    db_path = tmp_path / "nested" / "gaze.db"
+    conn = collect.init_db(db_path)
+    img = np.arange(model.IMG_H * model.IMG_W, dtype=np.uint8).reshape(model.IMG_H, model.IMG_W)
+
+    collect.save_frame(conn, 1, img)
+    collect.save_frame(conn, 5, img)
+    conn.commit()
+    assert collect.get_counts(conn) == {1: 1, 5: 1}
+
+    # Stored blob must be lossless PNG.
+    blob = conn.execute("SELECT image FROM frames WHERE id = 1").fetchone()[0]
+    assert blob[:8] == b"\x89PNG\r\n\x1a\n"
+
+    collect.delete_last(conn)
+    assert collect.get_counts(conn) == {1: 1}
+    conn.close()
+
+
+def test_make_group_folds_rejects_direction_with_single_block():
+    labels = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+    blocks = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+    with pytest.raises(ValueError, match="at least 2 recording blocks"):
+        train.make_group_folds(labels, blocks)
+
+
+def test_preview_frames_decodes_binary_jpeg_and_ignores_text():
+    sample = np.full((64, 64, 3), 120, dtype=np.uint8)
+    ok, encoded = cv2.imencode(".jpg", sample)
+    assert ok
+    jpeg_bytes = encoded.tobytes()
+
+    def handler(ws):
+        ws.send("ignored text")
+        ws.send(jpeg_bytes)
+
+    with serve(handler, "127.0.0.1", 0) as server:
+        port = server.socket.getsockname()[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            gen = collect.preview_frames(f"ws://127.0.0.1:{port}")
+            bgr = next(gen)
+            gen.close()
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+    assert bgr.shape == (64, 64, 3)
+    assert bgr.dtype == np.uint8

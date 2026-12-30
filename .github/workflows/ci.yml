@@ -22,7 +22,7 @@ jobs:
           cache: pip
       # The CPU build of torch is a tenth of the size of the default one.
       - run: pip install -r requirements.txt pytest --extra-index-url https://download.pytorch.org/whl/cpu
-      - run: python -m pytest backend
+      - run: python -m pytest backend eye_tracking
 
   frontend:
     runs-on: ubuntu-latest
