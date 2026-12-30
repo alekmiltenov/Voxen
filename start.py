@@ -1,12 +1,12 @@
 """Run with python start.py from any directory."""
 
-import json
 import os
 import shutil
 import subprocess
 import sys
 import time
 import webbrowser
+from http.client import HTTPException
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
@@ -56,8 +56,8 @@ def prepare():
 def answers():
     try:
         with LOCAL.open(URL + "/api/health", timeout=0.5) as response:
-            return "suggestions" in json.load(response)
-    except (OSError, ValueError):  # nobody, or another program
+            return b'"suggestions"' in response.read(5000)
+    except (OSError, HTTPException):  # nobody, or another program
         return False
 
 

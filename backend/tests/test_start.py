@@ -1,5 +1,6 @@
 import io
 import os
+from http.client import BadStatusLine
 from unittest.mock import MagicMock
 
 import start
@@ -62,12 +63,16 @@ def test_a_second_start_only_opens_the_browser(monkeypatch):
 def test_browser_opens_once_after_health(monkeypatch):
     monkeypatch.setattr(start, "prepare", lambda: "python")
     proc = MagicMock()
-    proc.poll.side_effect = [None, None, None, 0]
+    proc.poll.side_effect = [None, None, None, None, 0]
     proc.wait.return_value = 0
     monkeypatch.setattr(start.subprocess, "Popen", lambda *a, **k: proc)
     local = MagicMock()
-    another = io.BytesIO(b"<h1>Another program</h1>")
-    local.open.side_effect = [OSError(), another, io.BytesIO(b'{"suggestions": ""}')]
+    local.open.side_effect = [
+        OSError(),
+        BadStatusLine("another program"),
+        io.BytesIO(b"<h1>Another program</h1>"),
+        io.BytesIO(b'{"suggestions": ""}'),
+    ]
     monkeypatch.setattr(start, "LOCAL", local)
     browser = MagicMock()
     monkeypatch.setattr(start.webbrowser, "open", browser)
