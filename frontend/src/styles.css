@@ -287,7 +287,122 @@ button[aria-pressed='true'] {
   transform: translate(-50%, -50%);
 }
 
-.tabs { display: flex; gap: var(--gap); }
+.tabs { display: flex; flex-direction: column; gap: var(--gap); }
+
+.keyboard {
+  gap: clamp(0.45rem, 1vh, 0.9rem);
+  padding: clamp(0.6rem, 1.5vh, var(--gap));
+}
+
+.keyboard .message { height: clamp(4.2rem, 10.5vh, 7.2rem); }
+
+.keyboard .rows,
+.keyboard .row { gap: clamp(0.45rem, 1vh, 0.9rem); }
+
+.keyboard .tile[data-key] .tile-label { font-size: clamp(22px, min(48cqi, 52cqh), 3.4rem); }
+
+.text-input,
+.select-input {
+  width: 100%;
+  min-height: var(--target);
+  padding: 0 1.1rem;
+  font: inherit;
+  font-size: max(18px, 1.3rem);
+  color: var(--text);
+  background: var(--raised);
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  outline: none;
+}
+
+.text-input::placeholder { color: var(--secondary); }
+
+.text-input:focus-visible,
+.select-input:focus-visible {
+  outline: 0.35rem solid var(--amber);
+  outline-offset: 0.2rem;
+}
+
+.select-input { margin-top: 1rem; }
+
+.select-input option { background: var(--surface); color: var(--text); }
+
+.phrase-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  align-items: center;
+  margin-top: 1rem;
+}
+
+.phrase-toolbar .text-input { flex: 1 1 22rem; }
+
+.phrase-toolbar-buttons {
+  display: grid;
+  flex: 1 1 26rem;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.phrase-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.phrase-item {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.8rem 1rem;
+  background: var(--surface);
+  border-radius: calc(var(--radius) * 1.2);
+}
+
+.phrase-text {
+  flex: 1;
+  min-width: 0;
+  font-size: max(18px, 1.4rem);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.phrase-item .text-input { flex: 1; min-width: 0; }
+
+.phrase-actions {
+  display: flex;
+  flex: none;
+  gap: 0.6rem;
+}
+
+.icon-button {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target);
+  padding: 0 0.9rem;
+  font-size: var(--small);
+  background: var(--raised);
+}
+
+.icon-button svg { width: 1.6rem; height: 1.6rem; flex: none; }
+
+.empty-note {
+  padding: 1.2rem;
+  font-size: var(--small);
+  color: var(--secondary);
+}
+
+.card .status-state {
+  margin: 0.45rem 0 0.25rem;
+  font-size: max(18px, 1.35rem);
+  font-weight: 600;
+  color: var(--secondary);
+}
+
+.card .status-state[data-ok] { color: var(--good); }
 
 .cards,
 .cards-line { display: grid; gap: var(--gap); }
@@ -339,6 +454,12 @@ button[aria-pressed='true'] {
   .header p { flex-basis: 100%; order: 1; min-height: 1.3em; }
   .header-button { padding: 0; }
   .header-button span { position: absolute; font-size: 0; }
+  .phrase-item { flex-direction: column; align-items: stretch; padding: 0.7rem; }
+  .phrase-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; }
+  .phrase-toolbar-buttons { gap: 0.5rem; }
+  .phrase-toolbar-buttons .tile-face { flex-direction: column; gap: 0.2rem; padding: 0.3rem; }
+  .phrase-toolbar-buttons .tile-icon { width: 1.4rem; height: 1.4rem; }
+  .icon-button { padding: 0 0.4rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

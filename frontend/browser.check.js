@@ -7,7 +7,7 @@ import { after, describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
-const screens = ['', 'speak', 'phrases', 'food-and-drink', 'emergency', 'settings/control']
+const screens = ['', 'speak', 'keyboard', 'phrases', 'food-and-drink', 'emergency', 'settings/control', 'settings/phrases', 'settings/voice', 'settings/status']
 const sizes = { laptop: [1366, 768], small: [1024, 600], tablet: [800, 1280], phone: [390, 844] }
 const SCAN_MS = 1200
 
@@ -150,4 +150,63 @@ test('with one switch and without a server somebody can say "I need help"', asyn
   const page = await open('', { mode: 'switch', scanMs: SCAN_MS })
   for (const name of ['Speak', 'I need', 'help', 'Speak']) await choose(page, name)
   assert.deepEqual(await page.evaluate(() => window.said), ['I need help'])
+})
+
+test('keyboard completes prefixes, speaks, and keeps the message across screens', async () => {
+  const page = await open('speak')
+  await page.getByRole('button', { name: 'I need' }).click()
+  await page.getByRole('button', { name: 'Keyboard' }).click()
+  await page.waitForSelector('.keyboard')
+  for (const key of ['w', 'a', 't']) await page.keyboard.press(key)
+  await page.clock.runFor(500)
+  await page.getByRole('button', { name: 'water', exact: true }).click()
+  await page.getByRole('button', { name: 'Speak', exact: true }).click()
+  assert.deepEqual(await page.evaluate(() => window.said), ['I need water'])
+  await page.getByRole('button', { name: 'Back' }).click()
+  await page.waitForSelector('.message')
+  assert.equal((await page.locator('.message').innerText()).trim(), 'I need water')
+  assert.deepEqual(page.errors, [])
+})
+
+test('caregiver phrases, undo and pagination work on this device', async () => {
+  const page = await open('settings/phrases')
+  await page.getByLabel('New phrase').fill('Open the window')
+  await page.getByRole('button', { name: 'Add' }).click()
+  await page.getByRole('button', { name: 'Remove: Hello' }).click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.goto(server.resolvedUrls.local[0] + '#/phrases')
+  await page.waitForSelector('[data-here]')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Open the window' }).click()
+  assert.deepEqual(await page.evaluate(() => window.said), ['Open the window'])
+  assert.deepEqual(page.errors, [])
+})
+
+test('voice settings load late voices and status reflects /api/health honestly', async () => {
+  const page = await open('settings/voice')
+  await page.evaluate(() => {
+    speechSynthesis.getVoices = () => [
+      { voiceURI: 'bg', name: 'Ivan', lang: 'bg-BG', localService: true },
+      { voiceURI: 'en-1', name: 'Clara', lang: 'en-GB', localService: true },
+    ]
+    speechSynthesis.dispatchEvent(new Event('voiceschanged'))
+  })
+  const firstVoice = await page.locator('select option').nth(1).textContent()
+  assert.match(firstVoice, /Clara/)
+  await page.locator('select').selectOption('en-1')
+  await page.getByRole('button', { name: 'Hear voice' }).click()
+  assert.equal((await page.evaluate(() => window.said)).length, 1)
+
+  await page.unroute(/\/api\//)
+  await page.routeWebSocket(/\/ws\//, () => {})
+  await page.route(/\/api\/health/, (route) => route.fulfill({
+    json: { store: 'memory', suggestions: 'ready', gaze: 'off', camera: false, head: true, sms: false, chat: true },
+  }))
+  await page.getByRole('button', { name: 'Status' }).click()
+  await page.waitForSelector('.status-state')
+  const text = await page.locator('.cards').innerText()
+  assert.match(text, /forgotten when Voxen closes/i)
+  assert.match(text, /Head sensor[\s\S]*Connected/i)
+  assert.match(text, /AI chat[\s\S]*Configured/i)
+  assert.deepEqual(page.errors, [])
 })
