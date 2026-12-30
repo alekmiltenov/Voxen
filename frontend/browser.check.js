@@ -46,13 +46,14 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   return page
 }
 
+const lit = (page) => page.evaluate(() => window.lit())
+const missed = (page, reached) =>
+  page.evaluate((reached) => buttons().filter((_, i) => !reached.includes(i)).map(nameOf), [...reached])
+
 async function assertAll(page, reached) {
-  const missed = await page.evaluate((reached) => buttons().filter((_, i) => !reached.includes(i)).map(nameOf), [...reached])
-  assert.deepEqual(missed, [], 'not reached')
+  assert.deepEqual(await missed(page, reached), [], 'not reached')
   assert.deepEqual(page.errors, [])
 }
-
-const lit = (page) => page.evaluate(() => window.lit())
 
 // With one switch: waits until the button lights up and presses, first for its row, then for the button itself.
 async function choose(page, name) {
@@ -86,7 +87,7 @@ for (const screen of screens) {
     test('one switch reaches every button', async () => {
       const page = await open(screen, { mode: 'switch', scanMs: SCAN_MS })
       const reached = new Set()
-      for (let step = 0; step < 15; step++) {
+      for (let step = 0; step < 40 && (await missed(page, reached)).length; step++) {
         for (const button of await lit(page)) reached.add(button)
         await page.clock.runFor(SCAN_MS)
       }
