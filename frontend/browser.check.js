@@ -156,8 +156,11 @@ test('a failed alert is not closed by a direction that was held before it appear
   await page.context().route(/\/api\/emergency/, (route) => (alert = route))
   await page.reload()
   await page.clock.runFor(20000) // finds the server
+  await page.evaluate(() => (speechSynthesis.getVoices = () => []))
   await page.getByRole('button', { name: 'Send the alert' }).click()
-  await page.getByRole('button', { name: 'Back' }).click()
+  await page.evaluate(() => (location.hash = '#/speak'))
+  for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
+  await page.clock.runFor(4000) // this sentence is shown large now, and is about to be closed when the alert fails
   const progress = () => page.evaluate(() => Number(document.documentElement.style.getPropertyValue('--progress')))
   const hold = async () => {
     tilt('RIGHT')
@@ -165,9 +168,24 @@ test('a failed alert is not closed by a direction that was held before it appear
   }
   while (await progress() < 0.5) await hold()
   await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
-  await page.locator('.large-text').waitFor()
+  await page.getByText('The alert was NOT sent').waitFor()
   for (let i = 0; i < 25; i++) await hold()
   assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /NOT sent/)
+})
+
+test('a failed alert is not closed by a key, a tap or a resting pointer that came a little late', async () => {
+  const page = await open('emergency', { rest: true })
+  await page.getByRole('button', { name: 'Send the alert' }).click()
+  const close = page.getByRole('button', { name: 'Close' })
+  const { x, y } = await close.boundingBox()
+  await page.keyboard.press('Enter')
+  await close.tap()
+  await page.mouse.move(x + 20, y + 20)
+  await page.mouse.move(x + 21, y + 20)
+  await page.clock.runFor(3000)
+  assert.equal(await close.count(), 1)
+  await page.keyboard.press('Enter')
+  await close.waitFor({ state: 'detached', timeout: 2000 })
 })
 
 test('no sentence covers an alert that may have failed', async () => {

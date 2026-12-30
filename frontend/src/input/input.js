@@ -71,7 +71,24 @@ export function startInput(mode) {
 
 // styles.css draws both on the focused tile: the ring that says "you are here", and how far the selection is, 0 to 1.
 const showRing = (visible) => document.documentElement.toggleAttribute('data-ring', visible)
-const showProgress = (progress) => document.documentElement.style.setProperty('--progress', progress)
+let progress = 0
+function showProgress(now) {
+  progress = now
+  document.documentElement.style.setProperty('--progress', now)
+}
+
+// A direction is held, or the pointer rests, but not long enough yet.
+export const isSelecting = () => progress > 0
+
+// For what comes up by itself. Whatever was begun in the first second was meant for what was there before: a hand
+// shakes, or was a little late.
+export function whenSettled(isBusy = isSelecting) {
+  let timer = setTimeout(settle, 1000)
+  function settle() {
+    timer = isBusy() && setTimeout(settle, 100)
+  }
+  return () => !timer
+}
 
 function listenToSensor(mode) {
   const options = () => settings.get()[mode]
