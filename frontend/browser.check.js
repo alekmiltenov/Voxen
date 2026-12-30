@@ -114,6 +114,27 @@ for (const screen of screens) {
   })
 }
 
+test('a resting pointer does not select because the computer or the tab stood still', async () => {
+  const page = await open('', { rest: true, restMs: 1500 })
+  const screen = () => page.evaluate(() => location.hash)
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Speak' }).hover()
+  await page.clock.runFor(100)
+  await page.clock.fastForward(60000)
+  assert.equal(await screen(), '#/')
+  await page.clock.runFor(1500)
+  assert.equal(await screen(), '#/speak')
+})
+
+test('nothing covers the result of an alert, also if the browser has no voice', async () => {
+  const page = await open('emergency')
+  await page.evaluate(() => (speechSynthesis.getVoices = () => []))
+  await page.getByRole('button', { name: 'Send the alert' }).click()
+  await page.clock.runFor(3000)
+  assert.equal(await page.locator('.large-text').count(), 0)
+  assert.match(await page.locator('main').innerText(), /This browser has no voice[^]*NOT certain that the alert was sent/)
+})
+
 describe('nobody can be locked out by choosing an input that does not work', { concurrency: true }, () => {
   const withSwitch = { mode: 'switch', scanMs: SCAN_MS }
   const input = (page) => page.getAttribute('.header [data-direct]', 'aria-label')

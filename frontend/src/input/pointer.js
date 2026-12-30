@@ -1,4 +1,5 @@
 import { settings } from '../settings.js'
+import { LONGEST_GAP_MS } from './engine.js'
 
 // All listeners at once, before the page sees the event. Returns a function that removes them.
 function listen(handlers) {
@@ -59,11 +60,13 @@ export function watchPointer(showProgress, showRing, onUse) {
     showProgress(0)
   }
 
-  function rest(since) {
+  function rest(before, rested) {
     if (!tile.isConnected) return leave() // another screen has opened
-    const progress = Math.min((performance.now() - since) / settings.get().restMs, 1)
+    const now = performance.now()
+    rested += Math.min(now - before, LONGEST_GAP_MS)
+    const progress = Math.min(rested / settings.get().restMs, 1)
     showProgress(progress)
-    if (progress < 1) return (frame = requestAnimationFrame(() => rest(since)))
+    if (progress < 1) return (frame = requestAnimationFrame(() => rest(now, rested)))
     const target = tile
     done = target.getBoundingClientRect()
     leave()
@@ -85,7 +88,7 @@ export function watchPointer(showProgress, showRing, onUse) {
       tile = next
       showRing(true)
       tile.focus()
-      rest(performance.now())
+      rest(performance.now(), 0)
     },
     // Whoever clicks or touches does not need the ring.
     pointerdown: ({ pointerType }) => {
@@ -94,6 +97,7 @@ export function watchPointer(showProgress, showRing, onUse) {
       if (settings.get().mode === 'touch') showRing(false)
     },
     pointerout: (event) => !event.relatedTarget && leave(),
+    visibilitychange: () => document.hidden && leave(),
   })
   return () => {
     leave()
