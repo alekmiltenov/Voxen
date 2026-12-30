@@ -125,6 +125,8 @@ def test_a_file_that_cannot_be_used_does_not_stop_voxen(store, monkeypatch, tmp_
         assert words.kind == "memory" and not words.vocab
         words.learn(["I", "need"])
         assert words.ngrams["i"]["need"] == 1
+        if path.is_file():  # nothing holds it, so somebody can repair it
+            path.rename(tmp_path / "free.db").rename(path)
         words.connection.close()
     assert all(path.read_bytes() == content for path, content in before.items())
 

@@ -1,7 +1,10 @@
 import io
 import os
+import socket
 from http.client import BadStatusLine
 from unittest.mock import MagicMock
+
+import pytest
 
 import start
 
@@ -66,8 +69,19 @@ def test_a_second_start_only_opens_the_browser(monkeypatch):
     start.webbrowser.open.assert_called_once_with(start.URL)
 
 
+def test_another_program_on_the_port_is_reported(monkeypatch):
+    monkeypatch.setattr(start, "prepare", lambda: 1 / 0)
+    with socket.create_server(("127.0.0.1", 0)) as program:
+        port = program.getsockname()[1]
+        monkeypatch.setattr(start, "PORT", port)
+        monkeypatch.setattr(start, "URL", f"http://127.0.0.1:{port}")
+        with pytest.raises(SystemExit, match=f"Port {port} is taken"):
+            start.main()
+
+
 def test_browser_opens_once_after_health(monkeypatch):
     monkeypatch.setattr(start, "prepare", lambda: "python")
+    monkeypatch.setattr(start, "is_taken", lambda: False)
     proc = MagicMock()
     proc.poll.side_effect = [None, None, None, None, None, 0]
     proc.returncode = 0

@@ -68,6 +68,8 @@ class Store:
                 "Could not use %s. New words are forgotten when Voxen closes.", path
             )
             self.kind = "memory"
+            if hasattr(self, "connection"):
+                self.connection.close()  # so that somebody can repair the file
             self.open(":memory:")
 
     def open(self, path):
