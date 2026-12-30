@@ -119,24 +119,32 @@ export default function Actions() {
   const { mode, enabled, register, unregister, eyeDebug, cnnDebug, headDebug } = useInputControl();
 
   const [status,  setStatus]  = useState(null);
+  const statusTimer = useRef(null);
+  const sending = useRef(false);
+  // Every message replaces the one before it together with its timer.
+  const show = (msg, ok, ms) => {
+    clearTimeout(statusTimer.current);
+    setStatus({ msg, ok });
+    if (ms) statusTimer.current = setTimeout(() => setStatus(null), ms);
+  };
   const [selIdx,  setSelIdx]  = useState(0);
   const selRef = useRef(0);
   const setSel = (v) => { selRef.current = v; setSelIdx(v); };
 
   const runAction = async (id) => {
-    setStatus(null);
     if (id === 1) { navigate("/food-and-water"); return; }
     if (id === 3) { navigate("/ai-chat"); return; }
     if (id === 4) { navigate("/pain"); return; }
-    setStatus({ msg: "Sending the alert…", ok: true });
+    if (sending.current) return; // one alert at a time, or an older answer could replace a newer one
+    sending.current = true;
+    show("Sending the alert…", true);
     try {
       const res = await apiPost("/actions/execute", { action: id });
-      setStatus({ msg: res.message ?? "Done", ok: true });
+      show(res.message ?? "Done", true, 3000);
     } catch (e) {
-      setStatus({ msg: `Alert NOT sent: ${e.message}`, ok: false });
-      return; // stays on the screen
+      show(`Alert NOT sent: ${e.message}`, false); // stays on the screen
     }
-    setTimeout(() => setStatus(null), 3000);
+    sending.current = false;
   };
 
   const dwellRef = useRef({ idx: null, start: 0, fired: false });

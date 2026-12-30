@@ -1,6 +1,8 @@
 import os
 from datetime import datetime
 
+from fastapi import APIRouter, HTTPException
+
 from backend.sms import send_sms
 
 
@@ -18,3 +20,14 @@ def emergency_alert() -> dict:
     if not result["success"]:
         return {"success": False, "message": result["error"]}
     return {"success": True, "message": result["message"]}
+
+
+router = APIRouter()
+
+
+@router.post("/api/emergency")
+def alert():
+    result = emergency_alert()
+    if not result["success"]:
+        raise HTTPException(502, result["message"])
+    return {"message": result["message"]}

@@ -10,13 +10,18 @@ def twilio(monkeypatch):
     """Replaces Twilio with one that goes through the given states, one per question."""
     for name in ("ACCOUNT_SID", "AUTH_TOKEN", "MESSAGING_SERVICE_SID"):
         monkeypatch.setenv(name, "test")
-    monkeypatch.setattr(sms.time, "sleep", lambda seconds: None)
+    clock = SimpleNamespace(now=0.0)
+    clock.monotonic = lambda: clock.now
+    clock.sleep = lambda seconds: setattr(clock, "now", clock.now + seconds)
+    monkeypatch.setattr(sms, "time", clock)
 
     def play(*states):
         states = list(states)
 
         def answer(**_):
             state = states.pop(0) if len(states) > 1 else states[0]
+            if isinstance(state, TimeoutError):
+                clock.sleep(play.http.timeout)
             if isinstance(state, Exception):
                 raise state
             status, code = state if isinstance(state, tuple) else (state, None)
@@ -28,9 +33,12 @@ def twilio(monkeypatch):
             def __call__(self, sid):
                 return SimpleNamespace(fetch=answer)
 
-        monkeypatch.setattr(sms, "Client", lambda *a, **k: SimpleNamespace(messages=Messages()))
+        play.http = SimpleNamespace(timeout=10)
+        client = SimpleNamespace(messages=Messages(), http_client=play.http)
+        monkeypatch.setattr(sms, "make_client", lambda *_: client)
         return sms.send_sms("+15550100", "help")
 
+    play.clock = clock
     return play
 
 
@@ -47,6 +55,11 @@ def test_delivered_is_only_said_when_twilio_says_so(twilio):
 def test_losing_the_connection_after_sending_does_not_mean_not_sent(twilio):
     result = twilio("queued", ConnectionError("gone"))
     assert result["success"] and "not confirmed" in result["message"]
+
+
+def test_a_silent_twilio_does_not_keep_the_person_waiting(twilio):
+    assert "not confirmed" in twilio("queued", TimeoutError())["message"]
+    assert twilio.clock.now < 6
 
 
 def test_a_refused_message_gives_the_reason_without_account_details(twilio):

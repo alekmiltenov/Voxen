@@ -47,6 +47,14 @@ export default function Pain() {
 
   const [selIdx, setSelIdx] = useState(0);
   const [status, setStatus] = useState(null);
+  const statusTimer = useRef(null);
+  const sending = useRef(false);
+  // Every message replaces the one before it together with its timer.
+  const show = useCallback((msg, ok, ms) => {
+    clearTimeout(statusTimer.current);
+    setStatus({ ok, msg });
+    if (ms) statusTimer.current = setTimeout(() => setStatus(null), ms);
+  }, []);
   const selRef = useRef(0);
   const dwellRef = useRef({ idx: null, start: 0, fired: false });
 
@@ -71,24 +79,23 @@ export default function Pain() {
       return;
     }
 
-    setStatus(null);
     speak(item.speech);
 
     if (item.id === "emergency") {
-      setStatus({ ok: true, msg: "Sending the alert…" });
+      if (sending.current) return; // one alert at a time, or an older answer could replace a newer one
+      sending.current = true;
+      show("Sending the alert…", true);
       try {
         const res = await apiPost("/actions/execute", { action: 2 });
-        setStatus({ ok: true, msg: res.message ?? "Emergency alert sent" });
+        show(res.message ?? "Emergency alert sent", true, 2500);
       } catch (e) {
-        setStatus({ ok: false, msg: `Alert NOT sent: ${e.message}` });
-        return; // stays on the screen
+        show(`Alert NOT sent: ${e.message}`, false); // stays on the screen
       }
+      sending.current = false;
     } else {
-      setStatus({ ok: true, msg: item.type === "body" ? `${item.label} selected` : `${item.label} requested` });
+      show(item.type === "body" ? `${item.label} selected` : `${item.label} requested`, true, 2500);
     }
-
-    setTimeout(() => setStatus(null), 2500);
-  }, [navigate, speak]);
+  }, [navigate, speak, show]);
 
   useEffect(() => {
     register((cmd) => {
