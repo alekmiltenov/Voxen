@@ -17,10 +17,6 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from pymongo import MongoClient, DESCENDING
 from dotenv import load_dotenv
-try:
-    import websockets
-except Exception:
-    websockets = None
 
 # ── Path setup ────────────────────────────────────────────────────────────────
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -208,37 +204,120 @@ _STABLE_STALE_MS_MAX = 5000
 CAMERA_ROTATE = os.getenv("ESP32_CAMERA_ROTATE", "none").strip().lower()
 
 
-class _LatestFrameBuffer:
-    """Thread-safe latest-frame slot (overwrite old frame, keep newest only)."""
+_ESP32_TARGET_FRAME_MS = float(os.getenv("ESP32_TARGET_FRAME_MS", "70"))      # ~14 FPS
+_ESP32_MIN_FRAME_MS = float(os.getenv("ESP32_MIN_FRAME_MS", str(_ESP32_TARGET_FRAME_MS)))
+_ESP32_MAX_FRAME_MS = float(os.getenv("ESP32_MAX_FRAME_MS", "180"))
+_ESP32_FRAME_BUDGET_MS = float(os.getenv("ESP32_FRAME_BUDGET_MS", "85"))
 
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._cond = threading.Condition(self._lock)
-        self._version = 0
-        self._jpeg: Optional[bytes] = None
-        self._meta: dict = {}
-        self._rx_ms = 0
 
-    def put(self, jpeg: bytes, meta: Optional[dict], rx_ms: int):
+class _RealtimeFrameGate:
+    """
+    Single-slot, non-blocking real-time gate.
+
+    Ingest never queues. It accepts one JPEG only when the CNN worker is idle and
+    the adaptive frame interval has elapsed; all other frames are dropped before
+    JPEG decode or tensor work can happen.
+    """
+
+    def __init__(
+        self,
+        min_frame_ms: float = _ESP32_MIN_FRAME_MS,
+        max_frame_ms: float = _ESP32_MAX_FRAME_MS,
+        budget_ms: float = _ESP32_FRAME_BUDGET_MS,
+    ):
+        self._cond = threading.Condition()
+        self._slot: Optional[tuple[bytes, dict, int]] = None
+        self._is_processing = False
+        self._last_accept_s = 0.0
+        self._next_accept_s = 0.0
+        self._interval_s = max(0.001, min_frame_ms / 1000.0)
+        self._min_interval_s = max(0.001, min_frame_ms / 1000.0)
+        self._max_interval_s = max(self._min_interval_s, max_frame_ms / 1000.0)
+        self._budget_ms = max(1.0, budget_ms)
+        self._stats = {
+            "accepted": 0,
+            "dropped_busy": 0,
+            "dropped_rate": 0,
+            "dropped_recovering": 0,
+            "bad_frames": 0,
+            "processed": 0,
+            "last_process_ms": 0.0,
+            "adaptive_frame_ms": round(self._interval_s * 1000.0, 1),
+        }
+
+    def try_submit(self, jpeg: bytes, meta: Optional[dict], rx_ms: int) -> bool:
+        now = time.perf_counter()
         with self._cond:
-            self._jpeg = jpeg
-            self._meta = dict(meta or {})
-            self._rx_ms = int(rx_ms)
-            self._version += 1
+            if self._is_processing or self._slot is not None:
+                self._stats["dropped_busy"] += 1
+                return False
+
+            if now < self._next_accept_s:
+                key = "dropped_recovering" if self._next_accept_s - now > self._interval_s else "dropped_rate"
+                self._stats[key] += 1
+                return False
+
+            if now - self._last_accept_s < self._interval_s:
+                self._stats["dropped_rate"] += 1
+                return False
+
+            self._slot = (jpeg, dict(meta or {}), int(rx_ms))
+            self._is_processing = True
+            self._last_accept_s = now
+            self._stats["accepted"] += 1
             self._cond.notify()
+            return True
 
-    def wait_next(self, last_version: int, timeout: float = 1.0):
+    def wait_next(self, timeout: float = 1.0):
         with self._cond:
-            ok = self._cond.wait_for(lambda: self._version != last_version, timeout=timeout)
-            if not ok or self._jpeg is None:
+            ok = self._cond.wait_for(lambda: self._slot is not None, timeout=timeout)
+            if not ok:
                 return None
-            return self._version, self._jpeg, dict(self._meta), self._rx_ms
+            item = self._slot
+            self._slot = None
+            return item
+
+    def finish(self, process_ms: Optional[float], bad_frame: bool = False):
+        now = time.perf_counter()
+        with self._cond:
+            if bad_frame:
+                self._stats["bad_frames"] += 1
+
+            if process_ms is not None:
+                self._stats["processed"] += 1
+                self._stats["last_process_ms"] = round(float(process_ms), 2)
+
+                if process_ms > self._budget_ms:
+                    overload = min(process_ms / self._budget_ms, 3.0)
+                    self._interval_s = min(self._max_interval_s, self._interval_s * 1.20 + 0.006 * overload)
+                    self._next_accept_s = max(
+                        self._next_accept_s,
+                        now + min((process_ms - self._budget_ms) / 1000.0, self._max_interval_s),
+                    )
+                else:
+                    self._interval_s = max(self._min_interval_s, self._interval_s * 0.96)
+
+                self._stats["adaptive_frame_ms"] = round(self._interval_s * 1000.0, 1)
+
+            self._is_processing = False
+            self._cond.notify_all()
+
+    def snapshot(self) -> dict:
+        with self._cond:
+            stats = dict(self._stats)
+            stats["is_processing"] = bool(self._is_processing)
+            stats["has_pending_frame"] = self._slot is not None
+            return stats
 
 
-_esp32_frames = _LatestFrameBuffer()
+_esp32_frames = _RealtimeFrameGate()
 _esp32_camera_state = {
     "connected": False,
     "last_rx_ms": 0,
+    "last_accept_ms": 0,
+    "last_drop_ms": 0,
+    "accepted": 0,
+    "dropped": 0,
 }
 _esp32_state_lock = threading.Lock()
 
@@ -256,9 +335,15 @@ def _push_prediction(pred: dict):
     """Push latest prediction to all connected WebSocket clients (thread-safe)."""
     if _ws_loop is None:
         return
+
+    def _put_latest(q: asyncio.Queue, payload: dict):
+        while q.full():
+            q.get_nowait()
+        q.put_nowait(payload)
+
     for q in list(_ws_clients):
         try:
-            _ws_loop.call_soon_threadsafe(q.put_nowait, pred)
+            _ws_loop.call_soon_threadsafe(_put_latest, q, pred)
         except Exception:
             pass
 
@@ -410,14 +495,19 @@ def _cnn_inference_loop():
 
 
 def _cnn_esp32_inference_loop():
-    """CNN inference worker fed by /ws/esp32/camera (latest-frame buffer)."""
+    """CNN inference worker fed by /ws/esp32/camera through a non-queueing gate."""
     global _latest_frame, _last_cnn_infer_log_ms
     try:
         import torch
         from eye_tracking import EyeTrackCNN, LABELS, preprocess_eye_frame
 
-        # Demo mode: avoid CPU thread oversubscription for more predictable latency.
+        # Avoid CPU thread oversubscription; latency stability matters more than peak FPS.
+        cv2.setNumThreads(1)
         torch.set_num_threads(1)
+        try:
+            torch.set_num_interop_threads(1)
+        except RuntimeError:
+            pass
 
         model_path = os.path.join(_ROOT, "eye_tracking", "model.pt")
         if not os.path.exists(model_path):
@@ -430,58 +520,96 @@ def _cnn_esp32_inference_loop():
         model.eval()
         print(f"[CNN][ESP32] model loaded ({device}), waiting for /ws/esp32/camera…")
 
-        last_version = 0
+        input_np = np.empty((1, 1, 64, 64), dtype=np.float32)
+        input_cpu = torch.from_numpy(input_np)
+        input_dev = torch.empty((1, 1, 64, 64), dtype=torch.float32, device=device) if device == "cuda" else input_cpu
+
         while True:
-            item = _esp32_frames.wait_next(last_version, timeout=1.0)
+            item = _esp32_frames.wait_next(timeout=0.2)
             if item is None:
                 continue
 
-            version, jpeg_bytes, meta, server_rx_ms = item
-            last_version = version
+            jpeg_bytes, meta, server_rx_ms = item
+            frame_start = time.perf_counter()
+            process_ms = None
+            finished = False
 
-            bgr = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
-            if bgr is None:
-                continue  # bad frame, ignore
+            try:
+                bgr = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+                if bgr is None:
+                    _esp32_frames.finish(None, bad_frame=True)
+                    finished = True
+                    continue
 
-            bgr = _apply_camera_rotation(bgr)
+                bgr = _apply_camera_rotation(bgr)
 
-            # Reuse original ESP32 JPEG bytes (no recompress latency).
-            _latest_frame = jpeg_bytes
+                # Reuse original ESP32 JPEG bytes for preview; no recompress on hot path.
+                _latest_frame = jpeg_bytes
 
-            gray64 = preprocess_eye_frame(bgr)
+                gray64 = preprocess_eye_frame(bgr)
+                np.multiply(gray64, 1.0 / 255.0, out=input_np[0, 0], casting="unsafe")
 
-            t0 = time.perf_counter()
-            t = (torch.from_numpy(gray64 / 255.0).float()
-                      .unsqueeze(0).unsqueeze(0).to(device))
-            with torch.no_grad():
-                probs = model(t)[0]
-            infer_done_ms = int(time.time() * 1000)
-            infer_ms = (time.perf_counter() - t0) * 1000.0
+                infer_start = time.perf_counter()
+                if device == "cuda":
+                    input_dev.copy_(input_cpu, non_blocking=True)
+                    if torch.cuda.is_available():
+                        torch.cuda.synchronize()
+                    infer_start = time.perf_counter()
 
-            # Keep loop logging lightweight while exposing latency in demo mode.
-            if infer_done_ms - _last_cnn_infer_log_ms >= 500:
-                print(f"[CNN] infer {round(infer_ms,1)}ms")
-                _last_cnn_infer_log_ms = infer_done_ms
+                with torch.inference_mode():
+                    probs = model(input_dev)[0]
 
-            idx = probs.argmax().item()
-            capture_ms = None
-            if isinstance(meta, dict):
-                capture_ms = meta.get("t_capture_ms") or meta.get("timestamp_ms")
+                if device == "cuda":
+                    torch.cuda.synchronize()
 
-            pred = {
-                "label":      idx + 1,
-                "name":       LABELS[idx + 1],
-                "confidence": round(probs[idx].item(), 4),
-                "ready":      True,
-                "source":     "esp32_camera",
-                "timing": {
-                    "capture_ms": int(capture_ms) if capture_ms is not None else None,
-                    "server_rx_ms": int(server_rx_ms),
-                    "infer_done_ms": infer_done_ms,
-                    "infer_ms": round(infer_ms, 2),
-                },
-            }
-            _publish_cnn_prediction(pred)
+                infer_done_ms = int(time.time() * 1000)
+                infer_ms = (time.perf_counter() - infer_start) * 1000.0
+                process_ms = (time.perf_counter() - frame_start) * 1000.0
+
+                now_log_ms = infer_done_ms
+                if now_log_ms - _last_cnn_infer_log_ms >= 2000:
+                    stats = _esp32_frames.snapshot()
+                    print(
+                        "[CNN][ESP32] "
+                        f"frame={round(process_ms,1)}ms "
+                        f"infer={round(infer_ms,1)}ms "
+                        f"adaptive={stats.get('adaptive_frame_ms')}ms "
+                        f"drop_busy={stats.get('dropped_busy')} "
+                        f"drop_rate={stats.get('dropped_rate')}"
+                    )
+                    _last_cnn_infer_log_ms = now_log_ms
+
+                idx = probs.argmax().item()
+                capture_ms = None
+                if isinstance(meta, dict):
+                    capture_ms = meta.get("t_capture_ms") or meta.get("timestamp_ms")
+
+                pred = {
+                    "label":      idx + 1,
+                    "name":       LABELS[idx + 1],
+                    "confidence": round(probs[idx].item(), 4),
+                    "ready":      True,
+                    "source":     "esp32_camera",
+                    "timing": {
+                        "capture_ms": int(capture_ms) if capture_ms is not None else None,
+                        "server_rx_ms": int(server_rx_ms),
+                        "infer_done_ms": infer_done_ms,
+                        "infer_ms": round(infer_ms, 2),
+                        "frame_ms": round(process_ms, 2),
+                        "gate": _esp32_frames.snapshot(),
+                    },
+                }
+                _publish_cnn_prediction(pred)
+
+            except Exception as frame_error:
+                now_log_ms = int(time.time() * 1000)
+                if now_log_ms - _last_cnn_infer_log_ms >= 2000:
+                    print(f"[CNN][ESP32] frame skipped: {frame_error}")
+                    _last_cnn_infer_log_ms = now_log_ms
+
+            finally:
+                if not finished:
+                    _esp32_frames.finish(process_ms)
 
     except Exception as e:
         print(f"[CNN][ESP32] inference thread error: {e}")
@@ -494,18 +622,9 @@ from contextlib import asynccontextmanager
 
 @asynccontextmanager
 async def lifespan(app):
-    global _ws_loop, _head_bridge_task
+    global _ws_loop
     _ws_loop = asyncio.get_event_loop()
-    _head_bridge_task = asyncio.create_task(_head_source_ws_bridge_loop())
-    try:
-        yield
-    finally:
-        if _head_bridge_task is not None:
-            _head_bridge_task.cancel()
-            try:
-                await _head_bridge_task
-            except asyncio.CancelledError:
-                pass
+    yield
 
 app = FastAPI(title="Voxen AAC Server", lifespan=lifespan)
 
@@ -628,8 +747,7 @@ _head_filtered_x = 0.0
 _head_filtered_y = 0.0
 _head_filtered_z = 0.0
 _head_ws_clients: set = set()
-_head_source_ws_url = os.getenv("HEAD_SOURCE_WS_URL", "ws://localhost:8003/ws/head")
-_head_bridge_task = None
+_ESP32_IMU_MIN_INTERVAL_S = 0.03
 _last_head_detect_log_ms = 0
 
 
@@ -693,91 +811,6 @@ def _head_process_sample(x: float, y: float, z: float = 0.0) -> dict:
     }
 
 
-async def _head_source_ws_bridge_loop():
-    if websockets is None:
-        print("[HEAD][bridge] websockets package unavailable; source bridge disabled")
-        return
-
-    while True:
-        try:
-            async with websockets.connect(_head_source_ws_url) as ws:
-                print(f"[HEAD][bridge] connected: {_head_source_ws_url}")
-                first_valid_logged = False
-                invalid_skipped_count = 0
-                last_invalid_log_ms = 0
-                last_pipe_log_ms = 0
-                while True:
-                    msg = await ws.recv()
-                    now_ms = int(time.time() * 1000)
-
-                    if isinstance(msg, bytes):
-                        try:
-                            msg = msg.decode("utf-8")
-                        except Exception:
-                            invalid_skipped_count += 1
-                            if now_ms - last_invalid_log_ms >= 1000:
-                                print(f"[HEAD][bridge] skipped invalid messages: {invalid_skipped_count}")
-                                last_invalid_log_ms = now_ms
-                                invalid_skipped_count = 0
-                            continue
-
-                    try:
-                        raw = json.loads(msg)
-                    except json.JSONDecodeError:
-                        invalid_skipped_count += 1
-                        if now_ms - last_invalid_log_ms >= 1000:
-                            print(f"[HEAD][bridge] skipped invalid messages: {invalid_skipped_count}")
-                            last_invalid_log_ms = now_ms
-                            invalid_skipped_count = 0
-                        continue
-
-                    if not isinstance(raw, dict):
-                        invalid_skipped_count += 1
-                        if now_ms - last_invalid_log_ms >= 1000:
-                            print(f"[HEAD][bridge] skipped invalid messages: {invalid_skipped_count}")
-                            last_invalid_log_ms = now_ms
-                            invalid_skipped_count = 0
-                        continue
-
-                    try:
-                        x = float(raw["x"])
-                        y = float(raw["y"])
-                        z = float(raw.get("z", 0.0))
-                    except (KeyError, TypeError, ValueError):
-                        invalid_skipped_count += 1
-                        if now_ms - last_invalid_log_ms >= 1000:
-                            print(f"[HEAD][bridge] skipped invalid messages: {invalid_skipped_count}")
-                            last_invalid_log_ms = now_ms
-                            invalid_skipped_count = 0
-                        continue
-
-                    payload = _head_process_sample(x, y, z)
-                    if not first_valid_logged:
-                        print("[HEAD][bridge] first valid message received")
-                        first_valid_logged = True
-                    if invalid_skipped_count > 0 and now_ms - last_invalid_log_ms >= 1000:
-                        print(f"[HEAD][bridge] skipped invalid messages: {invalid_skipped_count}")
-                        last_invalid_log_ms = now_ms
-                        invalid_skipped_count = 0
-
-                    if now_ms - last_pipe_log_ms >= 100:
-                        debug = payload.get("debug", {}) if isinstance(payload, dict) else {}
-                        px = float(debug.get("x", 0.0))
-                        py = float(debug.get("y", 0.0))
-                       
-                        last_pipe_log_ms = now_ms
-
-                    _head_push_command(payload)
-
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            print(f"[HEAD][bridge] disconnected: {e}")
-
-        print("[HEAD][bridge] reconnecting in 2s...")
-        await asyncio.sleep(2)
-
-
 class HeadDataRequest(BaseModel):
     x: float
     y: float
@@ -835,6 +868,44 @@ async def head_ws(websocket: WebSocket):
         _head_ws_clients.discard(q)
 
 
+@app.websocket("/ws/esp32/imu")
+async def esp32_imu_ws(websocket: WebSocket):
+    await websocket.accept()
+    last_process_s = 0.0
+
+    try:
+        while True:
+            try:
+                raw = await websocket.receive_json()
+            except WebSocketDisconnect:
+                break
+            except (json.JSONDecodeError, TypeError, ValueError, RuntimeError):
+                continue
+
+            now_s = time.monotonic()
+            if now_s - last_process_s < _ESP32_IMU_MIN_INTERVAL_S:
+                continue
+
+            if not isinstance(raw, dict):
+                continue
+
+            try:
+                x = float(raw["x"])
+                y = float(raw["y"])
+                z = float(raw.get("z", 0.0))
+            except (KeyError, TypeError, ValueError):
+                continue
+
+            if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                continue
+
+            last_process_s = now_s
+            payload = _head_process_sample(x, y, z)
+            _head_push_command(payload)
+    except WebSocketDisconnect:
+        pass
+
+
 @app.websocket("/ws/esp32/camera")
 async def esp32_camera_ws(websocket: WebSocket):
     """
@@ -871,13 +942,18 @@ async def esp32_camera_ws(websocket: WebSocket):
                 continue
 
             rx_ms = int(time.time() * 1000)
-            # Keep preview quality high and latency low by forwarding original JPEG bytes.
-            _latest_frame = data
-            _esp32_frames.put(data, pending_meta, rx_ms)
+            accepted = _esp32_frames.try_submit(data, pending_meta, rx_ms)
             pending_meta = {}
 
             with _esp32_state_lock:
                 _esp32_camera_state["last_rx_ms"] = rx_ms
+                if accepted:
+                    _esp32_camera_state["last_accept_ms"] = rx_ms
+                    _esp32_camera_state["accepted"] += 1
+                    _latest_frame = data
+                else:
+                    _esp32_camera_state["last_drop_ms"] = rx_ms
+                    _esp32_camera_state["dropped"] += 1
 
     except WebSocketDisconnect:
         pass
