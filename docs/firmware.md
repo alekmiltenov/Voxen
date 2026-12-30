@@ -68,8 +68,8 @@ Both repeat every millisecond: keep the socket connected, send what is due.
 one sample interval for startup. Then every 40 ms read six bytes starting at
 register 0x3B, decode three signed big-endian values, divide by 16384 and
 apply the signed axis mapping. Send `{"x":0.00,"y":0.00,"z":1.00}` as text for
-a level sensor with Z up. A delay skips samples and never causes a burst of
-old readings.
+a level sensor with Z up. A delay on the board skips samples. Readings already
+handed to the network arrive together after it stalls.
 
 **Pictures.** Take at most one frame without waiting. Send the driver's
 capture time in milliseconds since boot as `{"t_capture_ms":123}`, then one
@@ -88,7 +88,7 @@ picture size or frame rate if motion lags on a busy network.
 | Camera missing | Retry initialization every three seconds. Motion runs independently. |
 | Capture returns null | Mark the camera unavailable, drain the queue, wait for the sender to release its frame, then deinitialize and retry. |
 | Motion read fails | Discard the sample, close Wire and wake the sensor again 40 ms later. Six zero bytes also count as a failed read: after a short power loss the sensor sleeps and answers with zeros. |
-| Motion sensor missing | Retry initialization every two seconds. Keep streaming JPEGs. |
+| Motion sensor missing | Retry initialization five times a second. Keep streaming JPEGs. |
 
 The outstanding count falls only after the driver receives a buffer back.
 An empty queue alone cannot establish that the driver is safe to tear down.

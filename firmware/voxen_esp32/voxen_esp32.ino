@@ -146,10 +146,14 @@ void serviceMotion() {
   if (now - last < interval) return;
   last = now;
   if (!motionReady) {
-    interval = 2000;
+    interval = 200;
     if (!Wire.begin(MPU_SDA, MPU_SCL) || !writeRegister(0x6B, 0) ||
         !writeRegister(0x1C, 0)) {
-      Serial.println("Motion sensor unavailable. Check wiring. Retrying");
+      static uint32_t told = 0;
+      if (now - told >= 2000) {
+        told = now;
+        Serial.println("Motion sensor unavailable. Check wiring. Retrying");
+      }
       Wire.end();
       return;
     }
