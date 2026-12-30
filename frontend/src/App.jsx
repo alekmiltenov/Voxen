@@ -6,8 +6,8 @@ import { Alarm } from './emergency/Alarm.jsx'
 import { alarm } from './emergency/alarm.js'
 import { startInput } from './input/input.js'
 import { centering } from './input/webcam.js'
-import { Legacy, OldCompose, OldKeyboard } from './legacy/Legacy.jsx'
-import AIChat from './pages/AIChat.jsx'
+import { OldCompose, OldKeyboard } from './legacy/Legacy.jsx'
+import AIChat, { WriteToAI } from './pages/AIChat.jsx'
 import Emergency from './pages/Emergency.jsx'
 import FoodAndDrink from './pages/FoodAndDrink.jsx'
 import Home from './pages/Home.jsx'
@@ -38,7 +38,8 @@ export default function App() {
             <Route path="/keyboard" element={<OldKeyboard />} />
             <Route path="/compose" element={<OldCompose />} />
             <Route path="/pain/:part?" element={<Pain />} />
-            <Route path="/ai-chat" element={<Legacy><AIChat /></Legacy>} />
+            <Route path="/ai-chat" element={<AIChat />} />
+            <Route path="/ai-chat/write" element={<WriteToAI />} />
             <Route path="/food-and-drink" element={<FoodAndDrink />} />
             <Route path="/emergency" element={<Emergency />} />
             <Route path="/settings/:section?" element={<Settings />} />

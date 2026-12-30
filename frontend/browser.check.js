@@ -7,7 +7,7 @@ import { after, describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
-const screens = ['', 'speak', 'phrases', 'food-and-drink', 'pain', 'pain/left-arm', 'emergency', 'settings/control']
+const screens = ['', 'speak', 'phrases', 'food-and-drink', 'pain', 'pain/left-arm', 'ai-chat', 'ai-chat/write', 'emergency', 'settings/control']
 // The alarm has no address, it covers the screen where somebody chose Emergency. What it says, and after how long:
 const alarms = { 'SMS in 5 s': 500, 'SMS was NOT sent': 7000 }
 const sizes = { laptop: [1366, 768], small: [1024, 600], tablet: [800, 1280], phone: [390, 844] }
@@ -302,6 +302,43 @@ describe('nobody can be locked out by choosing an input that does not work', { c
     await page.reload()
     assert.equal(await input(page), 'Settings. Input: One switch')
   })
+})
+
+test('a conversation with the AI is read aloud, and an error loses nothing', async () => {
+  const page = await open('ai-chat')
+  const asked = []
+  const answers = [
+    { json: { reply: 'How do you feel?', suggestions: ['Good', 'Tired'] } },
+    { status: 502, json: { detail: 'AI chat could not answer.' } },
+    { json: { reply: 'Sleep well!', suggestions: ['Thank you'] } },
+  ]
+  await page.context().route(/\/api\/chat/, (route) => {
+    asked.push(route.request().postDataJSON().messages.map(({ role, text }) => `${role}: ${text}`))
+    return route.fulfill(answers.shift())
+  })
+  const press = async (name) => {
+    await page.getByRole('button', { name, exact: true }).click()
+    await page.clock.runFor(1100)
+  }
+  await press('Hello')
+  await page.getByText('How do you feel?').waitFor()
+  await press('Write')
+  await press('I am')
+  await press('Send')
+  await page.getByText('AI chat could not answer.').waitFor()
+  await page.keyboard.press('Enter') // "Try again", which has come up where the focus was
+  await page.clock.runFor(1100)
+  await page.getByText('Sleep well!').waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement.innerText), 'Thank you')
+  assert.deepEqual(asked[1], ['user: Hello', 'assistant: How do you feel?', 'user: I am'])
+  assert.deepEqual(asked[2], asked[1])
+  assert.deepEqual(await page.evaluate(() => window.said), ['How do you feel?', 'Sleep well!'])
+
+  await press('New conversation')
+  assert.equal(await page.getByText('Sleep well!').count(), 0)
+  await press('Undo')
+  await page.getByText('Sleep well!').waitFor()
+  assert.deepEqual(page.errors, [])
 })
 
 test('with one switch somebody can say where it hurts, and how much', async () => {

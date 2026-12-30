@@ -292,6 +292,38 @@ button[aria-pressed='true'] {
 
 .body .spine { stroke-dasharray: 0 15; }
 
+/* A conversation that always shows its end. The older messages can be scrolled to. */
+.chat {
+  display: flex;
+  flex-direction: column-reverse;
+  flex-grow: 1;
+  height: 0;
+  min-height: 12rem;
+  overflow-y: auto;
+  mask: linear-gradient(transparent, #000 1.5rem);
+}
+
+.chat div { display: grid; gap: 0.8rem; justify-items: start; }
+
+.chat p {
+  max-width: 85%;
+  font-size: max(18px, 2rem);
+  line-height: 1.25;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.chat p[data-role] {
+  padding: 0.7rem 1.2rem;
+  color: var(--text);
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+
+.chat p[data-role='user'] { justify-self: end; background: var(--line); }
+
+.chat + .rows { flex: none; grid-auto-rows: 7rem; }
+
 :root:has(.large-text) { overflow: hidden; }
 
 .large-text {
