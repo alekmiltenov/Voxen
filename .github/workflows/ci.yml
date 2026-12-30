@@ -38,9 +38,11 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm test
       - run: npm run build
-      # Every button on every screen, in Chrome: reached with the arrow keys and with one switch, and readable.
+      # In Chrome: every button on every screen, reached with the arrow keys and with one switch, and readable. Then a
+      # drawn person sets up the webcam and speaks with it.
       - run: npm run check
 
   firmware:

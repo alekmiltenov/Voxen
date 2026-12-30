@@ -7,6 +7,5 @@ export const eyeCamera = {
   detail: 'with the headset',
   icon: Eye,
   lost: 'No signal from the eye camera',
-  defaults: { selectBy: 'DOWN' },
   start: (report) => listen('ws/predict', (sample) => report(sample ? sample.name : 'NONE')).close,
 }
