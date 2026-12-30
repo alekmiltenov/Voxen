@@ -280,6 +280,23 @@ test('what appears by itself is not closed by a direction that was held before',
   assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /no voice[^]*I need/)
 })
 
+test('what appears by itself is not closed by a key, a tap or a resting pointer that came a little late', async () => {
+  const page = await open('speak', { rest: true })
+  await page.evaluate(() => (speechSynthesis.getVoices = () => []))
+  for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
+  await page.clock.runFor(2000)
+  const close = page.getByRole('button', { name: 'Close' })
+  const { x, y } = await close.boundingBox()
+  await page.keyboard.press('Enter')
+  await close.tap()
+  await page.mouse.move(x + 20, y + 20)
+  await page.mouse.move(x + 21, y + 20)
+  await page.clock.runFor(3000)
+  assert.equal(await close.count(), 1)
+  await page.keyboard.press('Enter')
+  await close.waitFor({ state: 'detached', timeout: 2000 })
+})
+
 test('a sentence that the browser refuses to say is shown large', async () => {
   const page = await open('speak')
   // Chrome does so inside speak() until the first click or key, which somebody who looks or tilts never makes.

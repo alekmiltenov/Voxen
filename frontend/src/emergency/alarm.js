@@ -1,4 +1,4 @@
-import { isSelecting } from '../input/input.js'
+import { isSelecting, SETTLED_MS, whenSettled } from '../input/input.js'
 import { get, post } from '../server.js'
 import { createSavedStore } from '../store.js'
 
@@ -10,7 +10,6 @@ import { createSavedStore } from '../store.js'
 //   isLoud       siren and voice are on
 
 const SECONDS = 5
-const CHANGED_MS = 1000
 const LONGEST_SELECTION_MS = 5000 // the settings allow no more
 const NOT_SENT = 'SMS was NOT sent'
 const NOBODY_KNOWS = 'Nobody knows whether the SMS went out'
@@ -26,19 +25,13 @@ function restore(saved) {
 export function createAlarm({ requestSms, isSelecting }) {
   const alarm = createSavedStore('voxen-alarm', restore, () => sessionStorage)
   let nextStep
-  let isNew // a timer, for as long as nothing on the screen can be selected
+  let isSettled = () => true
 
   function show(state) {
     alarm.set(state)
-    clearTimeout(isNew)
-    isNew = setTimeout(settle, CHANGED_MS)
+    isSettled = whenSettled(isSelecting)
   }
-
-  // What was begun right after a change was meant for what was there before: a hand shakes, or was a little late.
-  function settle() {
-    isNew = isSelecting() ? setTimeout(settle, 100) : null
-  }
-  const press = (act) => () => isNew || act()
+  const press = (act) => () => isSettled() && act()
 
   function count(left, ms = 1000) {
     alarm.set({ ...alarm.get(), left })
@@ -68,7 +61,7 @@ export function createAlarm({ requestSms, isSelecting }) {
     start: press(() => {
       if (alarm.get()) return
       show({ step: 'countdown', left: SECONDS, isLoud: true })
-      count(SECONDS, CHANGED_MS + 1000) // the five seconds begin when Cancel works
+      count(SECONDS, SETTLED_MS + 1000) // the five seconds begin when Cancel works
     }),
     // Not while it is sending: nobody may miss that it failed.
     close: press(() => {

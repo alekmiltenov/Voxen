@@ -49,7 +49,7 @@ export default function App() {
         </Activity>
       </div>
       {training ? <Guide start={training} /> : before && <KeepMode />}
-      {toRead && !isAlarm && <LargeText {...toRead} />}
+      {toRead && !isAlarm && <LargeText key={toRead.text} {...toRead} />}
       {!training && isCentering && <p className="look-here">Look here</p>}
       {isAlarm && <Alarm />}
     </>

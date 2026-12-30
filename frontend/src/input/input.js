@@ -88,6 +88,17 @@ function showProgress(now) {
 // A direction is held, or the pointer rests, but not long enough yet.
 export const isSelecting = () => progress > 0
 
+// For what comes up by itself. Whatever was begun in the first second was meant for what was there before: a hand
+// shakes, or was a little late.
+export const SETTLED_MS = 1000
+export function whenSettled(isBusy = isSelecting) {
+  let timer = setTimeout(settle, SETTLED_MS)
+  function settle() {
+    timer = isBusy() && setTimeout(settle, 100)
+  }
+  return () => !timer
+}
+
 function listenToSensor(mode) {
   const options = () => settings.get()[mode]
   const engine = createEngine(options)
