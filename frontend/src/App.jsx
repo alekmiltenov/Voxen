@@ -37,7 +37,7 @@ export default function App() {
             <Route path="/phrases" element={<Phrases />} />
             <Route path="/keyboard" element={<OldKeyboard />} />
             <Route path="/compose" element={<OldCompose />} />
-            <Route path="/pain" element={<Legacy><Pain /></Legacy>} />
+            <Route path="/pain/:part?" element={<Pain />} />
             <Route path="/ai-chat" element={<Legacy><AIChat /></Legacy>} />
             <Route path="/food-and-drink" element={<FoodAndDrink />} />
             <Route path="/emergency" element={<Emergency />} />

@@ -7,7 +7,7 @@ import { after, describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
-const screens = ['', 'speak', 'phrases', 'food-and-drink', 'emergency', 'settings/control']
+const screens = ['', 'speak', 'phrases', 'food-and-drink', 'pain', 'pain/left-arm', 'emergency', 'settings/control']
 // The alarm has no address, it covers the screen where somebody chose Emergency. What it says, and after how long:
 const alarms = { 'SMS in 5 s': 500, 'SMS was NOT sent': 7000 }
 const sizes = { laptop: [1366, 768], small: [1024, 600], tablet: [800, 1280], phone: [390, 844] }
@@ -302,6 +302,13 @@ describe('nobody can be locked out by choosing an input that does not work', { c
     await page.reload()
     assert.equal(await input(page), 'Settings. Input: One switch')
   })
+})
+
+test('with one switch somebody can say where it hurts, and how much', async () => {
+  const page = await open('pain', { mode: 'switch', scanMs: SCAN_MS })
+  for (const name of ['My back', 'Very much']) await choose(page, name)
+  assert.deepEqual(await page.evaluate(() => window.said), ['My back hurts very much'])
+  assert.equal(await page.locator('.message').innerText(), 'My back hurts very much')
 })
 
 test('with one switch and without a server somebody can say "I need help"', async () => {
