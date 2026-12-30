@@ -39,7 +39,7 @@ export function Screen({ title, note, nav, direct, className, children }) {
           aria-label={`Settings. Input: ${label}`}
           data-direct
           data-lost={!hears || undefined}
-          {...(nav.isHome ? { onClick: nav.openSettings } : nav.tile('settings'))}
+          {...(nav.isHome ? { onClick: nav.openSettings, onFocus: () => nav.place('/settings') } : nav.tile('settings'))}
         />
         {!nav.isHome && <HeaderButton icon={TriangleAlert} label="Help" data-tone="danger" {...nav.tile('help')} />}
       </header>

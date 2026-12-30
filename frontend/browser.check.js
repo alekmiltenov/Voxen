@@ -19,7 +19,7 @@ const chrome = await chromium.launch({ channel: 'chrome' })
 after(() => Promise.all([chrome.close(), server.close()]))
 
 async function open(screen, settings = {}, [width, height] = sizes.laptop) {
-  const context = await chrome.newContext({ viewport: { width, height } })
+  const context = await chrome.newContext({ viewport: { width, height }, hasTouch: true })
   // Never reaches a server that happens to run: nobody may get an SMS from a test.
   await context.route(/\/api\//, (route) => route.abort())
   await context.addInitScript((saved) => {
@@ -43,6 +43,8 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   await page.clock.install()
   await page.goto(server.resolvedUrls.local[0] + '#/' + screen)
   await page.waitForSelector('[data-here]')
+  // From now on time passes only when a test says so. Otherwise the result would depend on how busy the computer is.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
   return page
 }
 
@@ -56,7 +58,7 @@ async function assertAll(page, reached) {
 }
 
 // With one switch: waits until the button lights up and presses, first for its row, then for the button itself.
-async function choose(page, name) {
+async function choose(page, name, press = () => page.keyboard.press('Space')) {
   for (const alone of [false, true]) {
     for (let step = 0; ; step++) {
       assert.ok(step < 20, `${name} never lights up`)
@@ -64,7 +66,8 @@ async function choose(page, name) {
       if (names.includes(name) && (!alone || names.length === 1)) break
       await page.clock.runFor(SCAN_MS)
     }
-    await page.keyboard.press('Space')
+    await press()
+    await page.clock.runFor(300) // a second press before that comes from a shaking hand
   }
   await page.clock.runFor(500) // for the next words
 }
@@ -130,13 +133,26 @@ test('a resting pointer does not select because the computer or the tab stood st
   assert.equal(await screen(), '#/speak')
 })
 
-test('nothing covers the result of an alert, also if the browser has no voice', async () => {
+test('a failed alert is shown large, also if the browser has no voice', async () => {
   const page = await open('emergency')
   await page.evaluate(() => (speechSynthesis.getVoices = () => []))
   await page.getByRole('button', { name: 'Send the alert' }).click()
   await page.clock.runFor(3000)
-  assert.equal(await page.locator('.large-text').count(), 0)
+  assert.match(await page.locator('.large-text').innerText(), /NOT certain that the alert was sent/)
   assert.match(await page.locator('main').innerText(), /This browser has no voice[^]*NOT certain that the alert was sent/)
+})
+
+test('an alert that fails after its screen was left is still shown, also on a phone', async () => {
+  const page = await open('emergency', {}, sizes.phone)
+  let answer
+  const asked = new Promise((resolve) => (answer = resolve))
+  await page.context().route(/\/api\/emergency/, answer)
+  await page.getByRole('button', { name: 'Send the alert' }).click()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await (await asked).fulfill({ status: 502, json: { detail: `The 'To' phone number: +100, is not reachable. ${'Very long reason. '.repeat(6)}` } })
+  const text = page.locator('.large-text .fit-text')
+  assert.match(await text.innerText(), /^The alert was NOT sent/)
+  assert.equal(await text.evaluate((box) => box.scrollHeight <= box.clientHeight), true)
 })
 
 test('a sentence that the browser refuses to say is shown large', async () => {
@@ -163,8 +179,10 @@ test('a value that the server uses but could not save is shown, with the reason'
   await card.getByText('24°').waitFor()
 })
 
-describe('nobody can be locked out by choosing an input that does not work', { concurrency: true }, () => {
-  const withSwitch = { mode: 'switch', scanMs: SCAN_MS }
+const withSwitch = { mode: 'switch', scanMs: SCAN_MS }
+const saved = (page) => page.evaluate(() => JSON.parse(localStorage.voxen))
+
+describe('nobody can be locked out by choosing what does not work', { concurrency: true }, () => {
   const input = (page) => page.getAttribute('.header [data-direct]', 'aria-label')
   const ways = {
     'a press of the old switch': (page) => page.keyboard.press('Space'),
@@ -174,6 +192,7 @@ describe('nobody can be locked out by choosing an input that does not work', { c
       assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 0)
       await page.clock.runFor(31000)
     },
+    'a tap on "No, go back"': (page) => page.getByRole('button', { name: 'No, go back' }).tap({ position: { x: 60, y: 40 } }),
     'a reload': (page) => page.reload(),
     '30 seconds': (page) => page.clock.runFor(31000),
   }
@@ -196,10 +215,70 @@ describe('nobody can be locked out by choosing an input that does not work', { c
     await page.reload()
     assert.equal(await input(page), 'Settings. Input: One switch')
   })
+
+  test('the arrow keys can go back to "Touch"', async () => {
+    const page = await open('settings/control', withSwitch)
+    await choose(page, 'Input: Touch finger or mouse')
+    for (const key of ['ArrowLeft', 'ArrowLeft', 'Enter']) await page.keyboard.press(key)
+    await page.reload()
+    assert.equal(await input(page), 'Settings. Input: Touch')
+  })
+
+  const risky = { 'Select with: Up': {}, 'Use standard values': {}, 'Resting pointer: Off': { rest: true } }
+  for (const [name, settings] of Object.entries(risky)) {
+    test(`"${name}" goes back by itself`, async () => {
+      const page = await open('settings/control', { mode: 'head', head: { selectBy: 'LEFT' }, ...settings })
+      const before = await saved(page)
+      await page.getByRole('button', { name }).click()
+      await page.getByRole('button', { name: 'No, go back' }).waitFor()
+      await page.clock.runFor(31000)
+      const { mode, head, rest } = await saved(page)
+      assert.deepEqual([mode, head.selectBy, rest], ['head', 'LEFT', !!before.rest])
+    })
+  }
+
+  test('one step too far goes back by itself, unless a helper clicked', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    let tilt = { alpha: 0.5, threshold: 0.35, deadzone: 0.2 }
+    await page.context().route(/\/api\/(health|head)/, (route) => {
+      if (route.request().method() === 'POST') tilt = route.request().postDataJSON()
+      return route.fulfill({ json: tilt })
+    })
+    await page.clock.runFor(20000) // finds the server
+    const values = async () => [(await saved(page)).head.holdMs, tilt.threshold]
+    for (const [name, after] of Object.entries({ 'Hold time: Longer': [1200, 0.35], 'Tilt needed: More': [1000, 0.4] })) {
+      await page.getByRole('button', { name }).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('button', { name: 'No, go back' }).waitFor()
+      assert.deepEqual(await values(), after)
+      await page.clock.runFor(31000)
+      assert.deepEqual(await values(), [1000, 0.35])
+    }
+    await page.getByRole('button', { name: 'Hold time: Longer' }).click()
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+    assert.deepEqual(await values(), [1200, 0.35])
+  })
+})
+
+test('a tap is a press of the switch in the settings too, unless a finger opened them', async () => {
+  const page = await open('settings/control', withSwitch, sizes.small)
+  await choose(page, 'Back', () => page.touchscreen.tap(700, 450))
+  assert.equal(await page.evaluate(() => location.hash), '#/')
+  await page.locator('.header [data-direct]').tap()
+  await page.getByRole('button', { name: 'Spoken focus: On' }).tap()
+  assert.equal((await saved(page)).speakFocus, true)
+})
+
+test('a shaking hand presses once', async () => {
+  const page = await open('phrases', withSwitch)
+  await page.keyboard.press('Space')
+  await page.clock.runFor(80)
+  await page.keyboard.press('Space')
+  assert.deepEqual(await page.evaluate(() => window.said), [])
 })
 
 test('with one switch and without a server somebody can say "I need help"', async () => {
-  const page = await open('', { mode: 'switch', scanMs: SCAN_MS })
+  const page = await open('', withSwitch)
   for (const name of ['Speak', 'I need', 'help', 'Speak']) await choose(page, name)
   assert.deepEqual(await page.evaluate(() => window.said), ['I need help'])
 })

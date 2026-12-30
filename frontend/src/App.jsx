@@ -20,7 +20,7 @@ import { useStore } from './store.js'
 import { unsaid } from './talk/speak.js'
 
 export default function App() {
-  const { mode, previousMode } = useSettings()
+  const { mode, before } = useSettings()
   const toRead = useStore(unsaid)
   const training = useStore(guide)
   const isCentering = useStore(centering)
@@ -28,7 +28,7 @@ export default function App() {
 
   return (
     <>
-      <div inert={!!(toRead || training || previousMode)}>
+      <div inert={!!(toRead || training || before)}>
         <HashRouter>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -44,7 +44,7 @@ export default function App() {
           </Routes>
         </HashRouter>
       </div>
-      {training ? <Guide start={training} /> : previousMode && <KeepMode />}
+      {training ? <Guide start={training} /> : before && <KeepMode />}
       {toRead && <LargeText {...toRead} />}
       {!training && isCentering && <p className="look-here">Look here</p>}
     </>

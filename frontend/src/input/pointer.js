@@ -21,11 +21,13 @@ function createMovement() {
 
 // Many switches act as a mouse button, or are a touch anywhere on the screen, so every click is a press. Only controls
 // marked data-direct can be clicked, so that a helper can always get to the settings. But a mouse that has not moved
-// since the screen opened is a switch there too: nobody can get stuck in the settings.
+// since the screen opened is a switch there too, and a tap unless the settings were opened with a finger: nobody can
+// get stuck in the settings.
 export function listenToSwitch(press) {
   const hasMoved = createMovement()
   let movedOn // the screen where the mouse was moved last
   let isPress = false
+  let byHand = JSON.parse(settings.get().before || '{}').mode === 'touch' // a helper uses the settings with a finger
 
   // A press has had its effect. What the browser makes of it afterwards must not have another one.
   const swallow = (event) => {
@@ -36,8 +38,9 @@ export function listenToSwitch(press) {
   return listen({
     pointermove: (event) => hasMoved(event) && (movedOn = location.href),
     pointerdown: (event) => {
-      const control = event.target.closest('button, input, textarea, select, label')
-      isPress = !control?.closest('[data-direct]') || (event.pointerType === 'mouse' && movedOn !== location.href)
+      const direct = event.target.closest('button, input, textarea, select, label')?.closest('[data-direct]')
+      byHand = !!direct?.closest('.header') || (byHand && location.hash.startsWith('#/settings'))
+      isPress = !direct || (event.pointerType === 'mouse' ? movedOn !== location.href : !byHand)
       if (isPress && event.isPrimary) press()
     },
     mousedown: swallow,
@@ -73,10 +76,13 @@ export function watchPointer(showProgress, showRing, onUse) {
     target.click()
   }
 
+  // Not on a button: "Yes, keep it" appears then, and would get the click that was meant for this button.
+  const noticeUse = ({ target }) => target.closest('button') || onUse()
+
   const stop = listen({
     pointermove: (event) => {
       if (!hasMoved(event)) return
-      onUse()
+      noticeUse(event)
       if (!settings.get().rest || event.pointerType !== 'mouse') return
       const { clientX: x, clientY: y } = event
       if (done && x >= done.left && x <= done.right && y >= done.top && y <= done.bottom) return
@@ -91,8 +97,8 @@ export function watchPointer(showProgress, showRing, onUse) {
       rest(performance.now(), 0)
     },
     // Whoever clicks or touches does not need the ring.
-    pointerdown: ({ pointerType }) => {
-      if (pointerType !== 'mouse') onUse() // a mouse button that is pressed without moving can be a switch
+    pointerdown: (event) => {
+      if (event.pointerType !== 'mouse') noticeUse(event) // a mouse button that is pressed without moving can be a switch
       leave()
       if (settings.get().mode === 'touch') showRing(false)
     },

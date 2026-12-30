@@ -34,6 +34,15 @@ function send(command) {
   scanLater() // time to look, after every press and every change
 }
 
+const SHAKING_MS = 250 // two presses within this time are one, from a shaking hand
+let pressedAt = -SHAKING_MS
+
+function press() {
+  const now = performance.now()
+  if (now - pressedAt >= SHAKING_MS) send('PRESS')
+  pressedAt = now
+}
+
 function scanLater() {
   clearTimeout(nextStep)
   if (scanning && !closed) nextStep = setTimeout(() => (document.hidden ? scanLater() : send('STEP')), settings.get().scanMs)
@@ -59,7 +68,7 @@ export function startInput(mode) {
   showRing(mode !== 'touch')
   const stops = [
     listenToKeys(),
-    mode === 'switch' ? listenToSwitch(() => send('PRESS')) : watchPointer(showProgress, showRing, () => mode === 'touch' && works.set(true)),
+    mode === 'switch' ? listenToSwitch(press) : watchPointer(showProgress, showRing, () => mode === 'touch' && works.set(true)),
     ...(sources[mode] ? [listenToSensor(mode)] : []),
   ]
   return () => stops.forEach((stop) => stop())
@@ -90,7 +99,7 @@ function listenToSensor(mode) {
     showProgress(progress)
     if (!command && !pressed) return
     // The first command of a new input only shows that it works, see KeepMode.jsx.
-    if (settings.get().previousMode && !works.get()) works.set(true)
+    if (settings.get().before && !works.get()) works.set(true)
     else send(pressed ? (scanning ? 'PRESS' : 'SELECT') : command)
   }
 
@@ -125,8 +134,12 @@ function listenToKeys() {
     if (isField(event.target) && command !== 'BACK') return
     event.preventDefault()
     showRing(true)
-    if (command !== 'SELECT') send(command)
-    else if (!event.repeat) send(scanning ? 'PRESS' : 'SELECT') // holding the key down selects only once
+    if (command !== 'SELECT') {
+      if (command !== 'BACK' && settings.get().mode === 'touch') works.set(true) // the arrow keys belong to it
+      send(command)
+    } else if (event.repeat) return // holding the key down selects only once
+    else if (scanning) press()
+    else send('SELECT')
   }
   // Otherwise the space bar would click the focused button a second time.
   const onKeyUp = (event) => event.key === ' ' && !isField(event.target) && event.preventDefault()

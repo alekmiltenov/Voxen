@@ -4,7 +4,7 @@ import { isCalibrated, isClear, measure, names, steps } from '../../input/calibr
 import { modes } from '../../input/sources.js'
 import { cameraError, centerAgain, centering, guide, live } from '../../input/webcam.js'
 import { useGridNav } from '../../navigation/useGridNav.js'
-import { change, settings, useSettings } from '../../settings.js'
+import { keep, settings, tryOut, useSettings } from '../../settings.js'
 import { useStore } from '../../store.js'
 import { speak } from '../../talk/speak.js'
 
@@ -57,7 +57,7 @@ function createWait() {
 // recognized.
 async function run(start, show, wait) {
   const { mode, [mode]: before } = settings.get()
-  const save = (part) => change({ [mode]: { ...settings.get()[mode], ...part } })
+  const save = (part) => keep({ [mode]: { ...settings.get()[mode], ...part } })
   const text = texts[mode]
   const needsBlink = mode === 'blink' || before.selectBy === 'BLINK' || start === 'BLINK'
   const all = [...(before.points ? steps.slice(1) : []), ...(needsBlink ? ['BLINK'] : [])]
@@ -161,7 +161,7 @@ export function Guide({ start }) {
       wait.stop()
       if (isDone) return
       // What worked before works again. Who had nothing yet keeps what was recorded.
-      if (!before.points || isCalibrated(before.points)) change({ [mode]: before })
+      if (!before.points || isCalibrated(before.points)) keep({ [mode]: before })
       centerAgain()
     }
   }, [start])
@@ -172,9 +172,7 @@ export function Guide({ start }) {
 
   function useOther() {
     close()
-    const { mode, previousMode } = settings.get()
-    const old = previousMode || mode
-    change({ mode: other, previousMode: old === other ? '' : old })
+    tryOut({ mode: other })
   }
   const rows = [[
     { id: 'close', label: 'Stop', run: close },

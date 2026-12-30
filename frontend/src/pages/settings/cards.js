@@ -1,4 +1,4 @@
-import { limits } from '../../settings.js'
+import { change, limits, tryOut } from '../../settings.js'
 
 // A setting as a card: { id, title, hint, buttons, value }. The buttons are items for useGridNav. Their name is what a
 // screen reader and the spoken focus say: "Off" alone would not tell what is off.
@@ -22,9 +22,12 @@ export function choice({ id, title, hint, value, options, set }) {
 export const onOff = (card) => choice({ ...card, options: [{ value: false, label: 'Off' }, { value: true, label: 'On' }] })
 
 // Minus, value, plus. range is [smallest, largest, step].
-export function stepper({ id, title, hint, value, set, range = limits[id], show = plain, less = 'Less', more = 'More' }) {
+// harder: 1 if more of it makes control harder, -1 if less does. One step too far, and somebody could not even take it
+// back. So they have to show that it still works, unless a helper clicked.
+export function stepper({ id, title, hint, value, set, range = limits[id], show = plain, less = 'Less', more = 'More', harder = 0 }) {
   const [smallest, largest, step] = range
-  const go = (by) => () => set(Math.min(Math.max(Math.round((value + by) * 100) / 100, smallest), largest))
+  const go = (by) => ({ isTrusted }) =>
+    set(Math.min(Math.max(Math.round((value + by) * 100) / 100, smallest), largest), by * harder > 0 && !isTrusted ? tryOut : change)
   return {
     id,
     title,

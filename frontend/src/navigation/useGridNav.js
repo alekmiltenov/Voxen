@@ -68,7 +68,7 @@ export function useGridNav(rows, { start, onBack } = {}) {
         onClick(event) {
           flash(event.currentTarget)
           setFocus({ id, picked: true, turns: TURNS })
-          run()
+          run(event)
         },
       }
     },

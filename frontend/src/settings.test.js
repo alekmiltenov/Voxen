@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clean, defaults, restore } from './settings.js'
+import { clean, defaults, goBack, keep, restore, settings, tryOut } from './settings.js'
 import { createSavedStore } from './store.js'
 
 test('damaged or old settings become usable ones', () => {
@@ -15,11 +15,21 @@ test('damaged or old settings become usable ones', () => {
   assert.deepEqual(clean({ list: { 0: 'a' } }, { list: ['b'] }), { list: ['b'] })
 })
 
-test('an input that was never confirmed does not survive a reload', () => {
-  const { mode, previousMode } = restore({ mode: 'head', previousMode: 'switch' })
-  assert.deepEqual([mode, previousMode], ['switch', ''])
+test('a change that was never confirmed does not survive a reload', () => {
+  const before = JSON.stringify({ mode: 'switch', scanMs: 2000 })
+  const { mode, scanMs, before: rest } = restore({ mode: 'head', scanMs: 1200, before })
+  assert.deepEqual([mode, scanMs, rest], ['switch', 2000, ''])
   assert.equal(restore({ mode: 'head' }).mode, 'head')
-  assert.equal(restore({ mode: 'head', previousMode: 'nonsense' }).mode, 'head')
+  assert.equal(restore({ mode: 'head', before: 'nonsense' }).mode, 'head')
+})
+
+test('a calibration stays when the change that is tried goes back', () => {
+  tryOut({ mode: 'webcam' })
+  tryOut({ mode: 'blink' }) // the first way back counts
+  keep({ blink: { ...settings.get().blink, lids: { open: 0.3, shut: 0.6 } } })
+  goBack()
+  const { mode, blink, before } = settings.get()
+  assert.deepEqual([mode, blink.lids, before], ['touch', { open: 0.3, shut: 0.6 }, ''])
 })
 
 test('a saved store works with a full, blocked or damaged storage', () => {

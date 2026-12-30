@@ -5,7 +5,7 @@ import { Screen } from '../components/Screen.jsx'
 import { Rows } from '../components/Tile.jsx'
 import { LAST, useScreen } from '../navigation/useScreen.js'
 import { post } from '../server.js'
-import { speak } from '../talk/speak.js'
+import { speak, unsaid } from '../talk/speak.js'
 
 export default function Emergency() {
   const [isSending, setIsSending] = useState(false)
@@ -24,6 +24,7 @@ export default function Emergency() {
       // Without an answer nobody knows: the server may have sent it before the connection broke.
       const known = error.status ? 'The alert was NOT sent.' : 'It is NOT certain that the alert was sent.'
       setResult(`${known} Call for help out loud. Reason: ${error.message}`)
+      unsaid.set({ text: `${known} Call for help out loud.`, why: error.message.replace(/\.$/, '') }) // on every screen
     }
     setIsSending(false)
   }
