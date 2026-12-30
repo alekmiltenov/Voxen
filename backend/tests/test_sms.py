@@ -28,7 +28,7 @@ def twilio(monkeypatch):
             def __call__(self, sid):
                 return SimpleNamespace(fetch=answer)
 
-        monkeypatch.setattr(sms, "Client", lambda *a, **k: SimpleNamespace(messages=Messages()))
+        monkeypatch.setattr(sms, "make_client", lambda *a, **k: SimpleNamespace(messages=Messages()))
         return sms.send_sms("+15550100", "help")
 
     return play
