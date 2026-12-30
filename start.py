@@ -1,7 +1,9 @@
 """Run with python start.py from any directory."""
 
+import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -13,7 +15,8 @@ from urllib.request import ProxyHandler, build_opener
 ROOT = Path(__file__).resolve().parent
 FRONT = ROOT / "frontend"
 ENV = ROOT / ".venv"
-URL = "http://127.0.0.1:8000"
+PORT = 8000
+URL = f"http://127.0.0.1:{PORT}"
 LOCAL = build_opener(
     ProxyHandler({})
 )  # a school's or company's proxy cannot reach this computer
@@ -64,11 +67,22 @@ def prepare():
 
 
 def answers():
+    """Whether Voxen is running. Another program may use the same address."""
     try:
         with LOCAL.open(URL + "/api/health", timeout=0.5) as response:
-            return b'"suggestions"' in response.read(5000)
-    except (OSError, HTTPException):  # nobody, or another program
+            health = json.loads(response.read(5000))
+    except (OSError, HTTPException, ValueError):  # nobody, or no JSON
         return False
+    return isinstance(health, dict) and health.keys() >= {"store", "suggestions"}
+
+
+def is_taken():
+    """Whether any program listens there. On Windows, Voxen would start next to it without an error, and never be reached."""
+    try:
+        socket.create_connection(("127.0.0.1", PORT), timeout=0.5).close()
+    except OSError:
+        return False
+    return True
 
 
 def main():
@@ -76,6 +90,11 @@ def main():
         print("Voxen is already running.")
         webbrowser.open(URL)
         return
+    if is_taken():
+        raise SystemExit(
+            f"Port {PORT} is taken by another program, or by a Voxen that does not answer. "
+            "Close it, then start Voxen again."
+        )
     python = prepare()
     server = subprocess.Popen(
         [

@@ -18,7 +18,7 @@ def emergency_alert() -> dict:
         f"🚨 EMERGENCY ALERT\nUser needs immediate assistance!\n\nTime: {datetime.now():%H:%M:%S}",
     )
     if not result["success"]:
-        return {"success": False, "message": result["error"]}
+        return {"success": result["success"], "message": result["error"]}
     return {"success": True, "message": result["message"]}
 
 
@@ -29,5 +29,6 @@ router = APIRouter()
 def alert():
     result = emergency_alert()
     if not result["success"]:
-        raise HTTPException(502, result["message"])
+        status = 504 if result["success"] is None else 502
+        raise HTTPException(status, result["message"])
     return {"message": result["message"]}
