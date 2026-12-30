@@ -48,6 +48,7 @@ export default function Pain() {
   const [selIdx, setSelIdx] = useState(0);
   const [status, setStatus] = useState(null);
   const statusTimer = useRef(null);
+  const sending = useRef(false);
   // Every message replaces the one before it together with its timer.
   const show = useCallback((msg, ok, ms) => {
     clearTimeout(statusTimer.current);
@@ -81,6 +82,8 @@ export default function Pain() {
     speak(item.speech);
 
     if (item.id === "emergency") {
+      if (sending.current) return; // one alert at a time, or an older answer could replace a newer one
+      sending.current = true;
       show("Sending the alert…", true);
       try {
         const res = await apiPost("/actions/execute", { action: 2 });
@@ -88,6 +91,7 @@ export default function Pain() {
       } catch (e) {
         show(`Alert NOT sent: ${e.message}`, false); // stays on the screen
       }
+      sending.current = false;
     } else {
       show(item.type === "body" ? `${item.label} selected` : `${item.label} requested`, true, 2500);
     }
