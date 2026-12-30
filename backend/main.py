@@ -169,8 +169,7 @@ _STABLE_STALE_MS_MAX = 5000
 CAMERA_ROTATE = os.getenv("ESP32_CAMERA_ROTATE", "none").strip().lower()
 
 
-_ESP32_TARGET_FRAME_MS = float(os.getenv("ESP32_TARGET_FRAME_MS") or 70)      # ~14 FPS
-_ESP32_MIN_FRAME_MS = float(os.getenv("ESP32_MIN_FRAME_MS") or _ESP32_TARGET_FRAME_MS)
+_ESP32_MIN_FRAME_MS = float(os.getenv("ESP32_MIN_FRAME_MS") or 70)      # ~14 FPS
 _ESP32_MAX_FRAME_MS = float(os.getenv("ESP32_MAX_FRAME_MS") or 180)
 _ESP32_FRAME_BUDGET_MS = float(os.getenv("ESP32_FRAME_BUDGET_MS") or 85)
 
