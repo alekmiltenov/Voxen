@@ -107,4 +107,6 @@ test('changing a setting while the direction is held is not a new movement', () 
 test('what was held when another screen opened has to be released first', () => {
   assert.deepEqual(play({}, 'RIGHT 600', 'NEW', 'RIGHT 3000', 'CENTER 200', 'RIGHT 1200'), ['SELECT 4900'])
   assert.deepEqual(play({ selectBy: 'CENTER' }, 'LEFT 300', 'CENTER 500', 'NEW', 'CENTER 3000', 'LEFT 300', 'CENTER 1200'), ['LEFT 100', 'LEFT 3900', 'SELECT 5200'])
+  assert.deepEqual(play({ selectBy: 'CENTER', repeat: true }, 'UP 300', 'NEW', 'UP 2000', 'CENTER 3000'), ['UP 100'])
+  assert.deepEqual(play({}, 'CENTER 300', 'RIGHT 60', 'NEW', 'RIGHT 3000', 'CENTER 200', 'RIGHT 1200'), ['SELECT 4660'])
 })

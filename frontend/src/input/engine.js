@@ -78,10 +78,11 @@ export function createEngine(options) {
     last = time
     return { command: next(direction, clock), progress }
   }
-  // For a new screen: what is held since before was not meant for it, and has to be released first.
+  // For a new screen: what is seen since before was not meant for it, and has to be released first.
   sample.forget = () => {
-    used = held
+    held = used = seen
     moved = false
+    movedAt = Infinity // it does not go on moving either
     progress = 0
   }
   return sample

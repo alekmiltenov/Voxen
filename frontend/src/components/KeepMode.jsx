@@ -23,7 +23,7 @@ export function KeepMode() {
     return () => clearInterval(timer)
   }, [])
   useEffect(() => {
-    if (left === 0) goBack()
+    if (left <= 0) goBack()
   }, [left])
 
   const rows = [[

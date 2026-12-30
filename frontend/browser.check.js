@@ -38,7 +38,7 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   await page.goto(server.resolvedUrls.local[0] + '#/' + screen)
   await page.waitForSelector('[data-here]')
   // From now on time passes only when a test says so. Otherwise the result would depend on how busy the computer is.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10000)) // more than it can take to get there
   return page
 }
 
@@ -148,7 +148,7 @@ test('an alert that fails after its screen was left is still shown, also on a ph
   assert.equal(await text.evaluate((box) => box.scrollHeight <= box.clientHeight), true)
 })
 
-test('a failed alert is not closed by a direction that was held before it appeared', async () => {
+test('a failed alert is closed only by a direction that was begun after its first second', async () => {
   const page = await open('emergency', { mode: 'head' })
   let tilt, alert
   await page.context().routeWebSocket(/ws\/head/, (socket) => (tilt = (command) => socket.send(JSON.stringify({ command }))))
@@ -162,14 +162,29 @@ test('a failed alert is not closed by a direction that was held before it appear
   for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
   await page.clock.runFor(4000) // this sentence is shown large now, and is about to be closed when the alert fails
   const progress = () => page.evaluate(() => Number(document.documentElement.style.getPropertyValue('--progress')))
-  const hold = async () => {
-    tilt('RIGHT')
-    await page.clock.runFor(100)
+  const hold = async (direction, ms) => {
+    for (let passed = 0; passed < ms; passed += 50) {
+      tilt(direction)
+      await page.clock.runFor(50)
+    }
   }
-  while (await progress() < 0.5) await hold()
-  await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
-  await page.getByText('The alert was NOT sent').waitFor()
-  for (let i = 0; i < 25; i++) await hold()
+  const fail = async () => {
+    await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
+    await page.locator('.large-text', { hasText: 'NOT sent' }).waitFor()
+  }
+  while (await progress() < 0.5) await hold('RIGHT', 50)
+  await fail()
+  await hold('RIGHT', 2500)
+  assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /NOT sent/)
+  await hold('CENTER', 300)
+  await hold('RIGHT', 1500)
+  assert.equal(await page.locator('.large-text').count(), 0)
+
+  await page.evaluate(() => (location.hash = '#/emergency'))
+  await page.getByRole('button', { name: 'Send the alert' }).click()
+  await fail()
+  await hold('CENTER', 900)
+  await hold('RIGHT', 2500)
   assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /NOT sent/)
 })
 
@@ -180,9 +195,15 @@ test('a failed alert is not closed by a key, a tap or a resting pointer that cam
   const { x, y } = await close.boundingBox()
   await page.keyboard.press('Enter')
   await close.tap()
+  await page.keyboard.down('Escape')
   await page.mouse.move(x + 20, y + 20)
   await page.mouse.move(x + 21, y + 20)
+  await page.clock.runFor(900)
+  await page.mouse.down()
+  await page.clock.runFor(500)
+  await page.mouse.up()
   await page.clock.runFor(3000)
+  await page.keyboard.down('Escape') // still the same press
   assert.equal(await close.count(), 1)
   await page.keyboard.press('Enter')
   await close.waitFor({ state: 'detached', timeout: 2000 })
