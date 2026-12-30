@@ -92,10 +92,12 @@ def main():
         return
     if is_taken():
         raise SystemExit(
-            f"Port {PORT} is taken by another program, or by a Voxen that does not answer. "
-            "Close it, then start Voxen again."
+            f"Port {PORT} is taken. If Voxen is still starting in another window, wait for it. "
+            "Otherwise close the program that uses this port, then start Voxen again."
         )
-    python = prepare()
+    # Holds the port meanwhile, so that a second start does not install into the same folder.
+    with socket.create_server(("127.0.0.1", PORT)):
+        python = prepare()
     server = subprocess.Popen(
         [
             python,
