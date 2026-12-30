@@ -59,7 +59,18 @@ class Store:
                     "MongoDB unavailable. Using the local SQLite file instead."
                 )
         path = Path(os.getenv("VOXEN_DB") or DATA / "voxen.db")
-        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.open(path)
+        except (OSError, sqlite3.Error):
+            # Speaking matters more than remembering. The file is left as it is.
+            logging.getLogger(__name__).exception(
+                "Could not use %s. New words are forgotten when Voxen closes.", path
+            )
+            self.kind = "memory"
+            self.open(":memory:")
+
+    def open(self, path):
         self.connection = sqlite3.connect(path, check_same_thread=False)
         self.connection.execute("""CREATE TABLE IF NOT EXISTS counts (
             kind TEXT, context TEXT, word TEXT, count INTEGER, last_used REAL,
@@ -82,7 +93,7 @@ class Store:
         rows.update(("ngrams", *pair) for pair in followers(words))
         with self.lock:
             now = datetime.now(UTC)
-            if self.kind == "sqlite":
+            if self.kind != "mongodb":
                 with self.connection:
                     self.connection.executemany(
                         """INSERT INTO counts VALUES (?,?,?,?,?)

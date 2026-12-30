@@ -70,10 +70,25 @@ def test_starters(store):
         "i": (3, now - timedelta(hours=2)),
         "help": (1, now),
         "old": (5, now - timedelta(days=20)),
+        "I": (1, now - timedelta(hours=3)),
     }
-    words = [s["word"] for s in starters(store, 12)]
-    assert words[:3] == ["I", "help", "old"]
+    found = starters(store, 12)
+    words = [s["word"] for s in found]
+    assert words[:3] == ["I", "help", "old"] and found[0]["count"] == 4
     assert len({w.lower() for w in words}) == 12
+
+
+def test_a_file_that_cannot_be_used_does_not_stop_voxen(store, monkeypatch, tmp_path):
+    damaged = tmp_path / "damaged.db"
+    damaged.write_text("not a database, but maybe someone can repair it")
+    for path in (damaged, tmp_path):
+        monkeypatch.setenv("VOXEN_DB", str(path))
+        words = Store()
+        assert words.kind == "memory"
+        words.learn(["I", "need"])
+        assert words.ngrams["i"]["need"] == 1
+        words.connection.close()
+    assert damaged.read_text().startswith("not a database")
 
 
 def test_mongo(store, monkeypatch, caplog):

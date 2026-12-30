@@ -64,7 +64,7 @@ def chat(request: Request, body: Conversation):
         answer = Answer.model_validate_json(result.choices[0].message.content)
         answer.suggestions = [
             " ".join(s.split()[:6]) for s in answer.suggestions if s.strip()
-        ][:4]
+        ][:4] or ["Yes", "No", "Tell me more"]
         if not answer.reply.strip():
             raise ValueError("Empty chat reply")
         return answer

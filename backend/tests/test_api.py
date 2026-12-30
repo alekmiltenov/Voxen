@@ -109,7 +109,10 @@ def test_chat(client, monkeypatch):
     ].message.content = '{"reply":"Hi","suggestions":["OK","Yes","More please"]}'
     assert client.post("/api/chat", json=body).json()["reply"] == "Hi"
     create.return_value.choices[0].message.content = '{"reply":"Hi","suggestions":[]}'
-    assert client.post("/api/chat", json=body).json()["reply"] == "Hi"
+    assert client.post("/api/chat", json=body).json() == {
+        "reply": "Hi",
+        "suggestions": ["Yes", "No", "Tell me more"],
+    }
     args = create.call_args.kwargs
     assert len(args["messages"]) == 21 and len(args["messages"][-1]["content"]) == 2000
     assert args["response_format"]["json_schema"]["strict"]
@@ -172,6 +175,18 @@ def test_camera(client):
         assert out.receive_json() == gaze.NONE
 
 
+def test_gaze_ends_also_when_the_limit_was_lowered_meanwhile():
+    seen = []
+    camera = gaze.Camera({})
+    camera.output.publish = seen.append
+    for confidence in (0.9, 0.1, 0.1):
+        camera.smooth(1, "LEFT", confidence)
+    assert seen[-1]["name"] == "LEFT"
+    camera.settings = gaze.Settings(low_conf_reset_frames=1)
+    camera.smooth(1, "LEFT", 0.1)
+    assert seen[-1] == gaze.NONE
+
+
 def test_reconnect(client):
     with (
         client.websocket_connect("/ws/head") as out,
@@ -208,6 +223,15 @@ def test_settings_survive_restart(client):
         assert restarted.get("/api/head/settings").json()["alpha"] == 0.75
         assert restarted.get("/api/cnn/settings").json()["min_confidence"] == 0.8
         assert app.state.head.neutral == (0.2, -0.3)
+
+
+def test_a_full_disk_is_named_and_the_change_works_until_the_end(client, monkeypatch):
+    blocked = streams.DATA / "file"
+    blocked.write_text("")
+    monkeypatch.setattr(streams, "DATA", blocked)
+    answer = client.post("/api/head/settings", json={"alpha": 0.75})
+    assert answer.status_code == 500 and "could not be saved" in answer.json()["detail"]
+    assert client.get("/api/head/settings").json()["alpha"] == 0.75
 
 
 @pytest.mark.parametrize(

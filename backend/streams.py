@@ -2,25 +2,27 @@ import asyncio
 import json
 from contextlib import suppress
 
-from fastapi import WebSocketDisconnect
+from fastapi import HTTPException, WebSocketDisconnect
 
 from backend.store import DATA
 
 
 def save(state):
     path = DATA / "settings.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")
-    temp.write_text(
-        json.dumps(
-            {
-                "head": state.head.settings.model_dump(),
-                "cnn": state.camera.settings.model_dump(),
-                "neutral": state.head.neutral,
-            }
-        )
-    )
-    temp.replace(path)
+    settings = {
+        "head": state.head.settings.model_dump(),
+        "cnn": state.camera.settings.model_dump(),
+        "neutral": state.head.neutral,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_text(json.dumps(settings))
+        temp.replace(path)
+    except OSError:
+        raise HTTPException(
+            500, "This works now, but could not be saved for next time."
+        ) from None
 
 
 def latest(queue, item):

@@ -50,7 +50,7 @@ Errors always use a 4xx or 5xx status and `{"detail": "a sentence a person can r
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /api/health` | | `{"store": "sqlite" \| "mongodb", "suggestions": "loading" \| "ready" \| "off", "gaze": "loading" \| "ready" \| "off", "camera": bool, "head": bool, "sms": bool, "chat": bool}` |
+| `GET /api/health` | | `{"store": "sqlite" \| "mongodb" \| "memory" (nothing is kept), "suggestions": "loading" \| "ready" \| "off", "gaze": "loading" \| "ready" \| "off", "camera": bool, "head": bool, "sms": bool, "chat": bool}` |
 | `GET /api/vocab/starters?limit=12` | | `{"starters": [{"word": "help", "count": 3}]}` |
 | `POST /api/vocab/sentence` | `{"words": ["I", "need", "water"]}` | `{"stored": 3}` |
 | `POST /api/emergency` | none | `{"message": "SMS delivered"}`. An alert that did not go out is always an error |

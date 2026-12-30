@@ -71,7 +71,7 @@ class Camera(Sensor):
     def smooth(self, label, name, confidence):
         if confidence < self.settings.min_confidence:
             self.low += 1
-            if self.low == self.settings.low_conf_reset_frames:
+            if self.low >= self.settings.low_conf_reset_frames:
                 self.history.clear()
                 self.output.publish(NONE)
             return
