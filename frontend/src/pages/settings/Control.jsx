@@ -40,13 +40,13 @@ const standardTilt = { alpha: 0.5, threshold: 0.35, deadzone: 0.2 }
 const degrees = (tilt) => `${Math.round((Math.asin(tilt) * 180) / Math.PI)}°`
 
 // The server turns the tilt into a direction, so it keeps these.
-function headCards([values, save]) {
+function headCards([values, save, problem]) {
   if (!values) return []
   return [
     // A direction ends at a little more than half the tilt that starts it.
-    stepper({ id: 'threshold', title: 'Tilt needed', hint: 'How far to tilt the head', value: values.threshold, range: [0.1, 0.9, 0.05], show: degrees,
+    stepper({ id: 'threshold', title: 'Tilt needed', hint: problem || 'How far to tilt the head', value: values.threshold, range: [0.1, 0.9, 0.05], show: degrees,
       set: (threshold) => save({ threshold, deadzone: Math.round(threshold * 57) / 100 }) }),
-    stepper({ id: 'alpha', title: 'Smoothing', hint: 'More is calmer, less is faster', value: Math.round((1 - values.alpha) * 100) / 100, range: [0, 0.9, 0.1], show: percent,
+    stepper({ id: 'alpha', title: 'Smoothing', hint: problem || 'More is calmer, less is faster', value: Math.round((1 - values.alpha) * 100) / 100, range: [0, 0.9, 0.1], show: percent,
       set: (smoothing) => save({ alpha: Math.round((1 - smoothing) * 100) / 100 }) }),
   ]
 }

@@ -132,6 +132,22 @@ test('nothing covers the result of an alert, also if the browser has no voice', 
   assert.match(await page.locator('main').innerText(), /This browser has no voice[^]*NOT certain that the alert was sent/)
 })
 
+test('a value that the server uses but could not save is shown, with the reason', async () => {
+  const page = await open('settings/control', { mode: 'head' })
+  let tilt = { alpha: 0.5, threshold: 0.35, deadzone: 0.2 }
+  await page.context().route(/\/api\/(health|head)/, (route) => {
+    const isSaving = route.request().method() === 'POST'
+    if (isSaving) tilt = route.request().postDataJSON()
+    return route.fulfill({ status: isSaving ? 500 : 200, json: isSaving ? { detail: 'This works now, but could not be saved.' } : tilt })
+  })
+  await page.clock.runFor(20000) // finds the server
+  const card = page.locator('.card', { hasText: 'Tilt needed' })
+  assert.match(await card.innerText(), /20°/)
+  await card.getByRole('button').last().click()
+  await card.getByText('This works now, but could not be saved.').waitFor()
+  await card.getByText('24°').waitFor()
+})
+
 describe('nobody can be locked out by choosing an input that does not work', { concurrency: true }, () => {
   const withSwitch = { mode: 'switch', scanMs: SCAN_MS }
   const input = (page) => page.getAttribute('.header [data-direct]', 'aria-label')
