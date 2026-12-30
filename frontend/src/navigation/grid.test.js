@@ -6,11 +6,12 @@ const screen = (...rows) => rows.map((ids) => ids.split(' ').map((id) => ({ id }
 const keys = screen('back help', 'a b c d', 'e f g', 'space done')
 // Items fill their row evenly, except for the wide space bar.
 const span = (id) => {
-  if (id === 'space') return [0, 0.7]
-  if (id === 'done') return [0.7, 1]
+  if (id === 'space') return [0, 700]
+  if (id === 'done') return [700, 1000]
   const row = keys.find((items) => items.some((item) => item.id === id))
+  const width = 1000 / row.length
   const col = row.findIndex((item) => item.id === id)
-  return [col / row.length, (col + 1) / row.length]
+  return [col * width, (col + 1) * width]
 }
 const go = (id, ...directions) =>
   directions.reduce((focus, direction) => move(keys, focus, direction, span), settle(keys, { id })).id
@@ -28,6 +29,14 @@ test('up and down go to the item that is nearest horizontally', () => {
   assert.equal(go('g', 'DOWN'), 'done')
   assert.equal(go('back', 'UP'), 'back')
   assert.equal(go('done', 'DOWN'), 'done')
+})
+
+test('between two equally near items it is always the left one', () => {
+  const rows = screen('speak delete', 'water')
+  for (const rounding of [-0.4, 0, 0.4]) {
+    const places = { speak: [0, 90], delete: [110, 200], water: [rounding, 200 + rounding] }
+    assert.equal(move(rows, settle(rows, { id: 'water' }), 'UP', (id) => places[id]).id, 'speak')
+  }
 })
 
 test('every item can be reached with the arrow keys', () => {
