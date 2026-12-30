@@ -33,7 +33,7 @@ except Exception as _e:
     print(f"[warn] AI chat unavailable: {_e}")
 
 # ── MongoDB ───────────────────────────────────────────────────────────────────
-MONGO_URI  = os.getenv("MONGO_URI", "mongodb://localhost:27017")
+MONGO_URI  = os.getenv("MONGO_URI") or "mongodb://localhost:27017"
 _mongo     = MongoClient(MONGO_URI)
 _db        = _mongo["voxen"]
 vocab_col  = _db["vocabulary"]   # {word, count, last_used}
@@ -169,10 +169,10 @@ _STABLE_STALE_MS_MAX = 5000
 CAMERA_ROTATE = os.getenv("ESP32_CAMERA_ROTATE", "none").strip().lower()
 
 
-_ESP32_TARGET_FRAME_MS = float(os.getenv("ESP32_TARGET_FRAME_MS", "70"))      # ~14 FPS
-_ESP32_MIN_FRAME_MS = float(os.getenv("ESP32_MIN_FRAME_MS", str(_ESP32_TARGET_FRAME_MS)))
-_ESP32_MAX_FRAME_MS = float(os.getenv("ESP32_MAX_FRAME_MS", "180"))
-_ESP32_FRAME_BUDGET_MS = float(os.getenv("ESP32_FRAME_BUDGET_MS", "85"))
+_ESP32_TARGET_FRAME_MS = float(os.getenv("ESP32_TARGET_FRAME_MS") or 70)      # ~14 FPS
+_ESP32_MIN_FRAME_MS = float(os.getenv("ESP32_MIN_FRAME_MS") or _ESP32_TARGET_FRAME_MS)
+_ESP32_MAX_FRAME_MS = float(os.getenv("ESP32_MAX_FRAME_MS") or 180)
+_ESP32_FRAME_BUDGET_MS = float(os.getenv("ESP32_FRAME_BUDGET_MS") or 85)
 
 
 class _RealtimeFrameGate:
@@ -421,7 +421,7 @@ def _publish_cnn_prediction(raw_pred: dict):
 
 def _cnn_esp32_inference_loop():
     """CNN inference worker fed by /ws/esp32/camera through a non-queueing gate."""
-    global _latest_frame, _last_cnn_infer_log_ms
+    global _last_cnn_infer_log_ms
     try:
         import torch
         from eye_tracking.model import EyeTrackCNN, LABELS, preprocess_eye_frame
@@ -467,9 +467,6 @@ def _cnn_esp32_inference_loop():
                     continue
 
                 bgr = _apply_camera_rotation(bgr)
-
-                # Reuse original ESP32 JPEG bytes for preview; no recompress on hot path.
-                _latest_frame = jpeg_bytes
 
                 gray64 = preprocess_eye_frame(bgr)
                 np.multiply(gray64, 1.0 / 255.0, out=input_np[0, 0], casting="unsafe")

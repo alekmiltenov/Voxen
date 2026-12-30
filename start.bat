@@ -12,6 +12,7 @@ where npm >nul 2>nul
 if errorlevel 1 (
 	echo [Voxen] ERROR: npm is not available in PATH.
 	echo [Voxen] Install Node.js, then run this script again.
+	pause
 	exit /b 1
 )
 
@@ -27,6 +28,7 @@ if exist "%VENV_PY%" (
 			set "PY_CMD=python"
 		) else (
 			echo [Voxen] ERROR: Python was not found.
+			pause
 			exit /b 1
 		)
 	)
@@ -41,6 +43,7 @@ if not exist "%ROOT%frontend\node_modules" (
 	if errorlevel 1 (
 		popd
 		echo [Voxen] ERROR: npm install failed.
+		pause
 		exit /b 1
 	)
 	popd
@@ -48,13 +51,14 @@ if not exist "%ROOT%frontend\node_modules" (
 
 echo [Voxen] Checking backend dependencies...
 pushd "%ROOT%"
-call !PY_CMD! -c "import fastapi, uvicorn, dotenv, pymongo, cv2, torch, transformers, groq, twilio" >nul 2>nul
+call !PY_CMD! -c "import fastapi, uvicorn, dotenv, pymongo, cv2, torch, transformers, groq, twilio, websocket" >nul 2>nul
 if errorlevel 1 (
 	echo [Voxen] Installing backend dependencies...
 	call !PY_CMD! -m pip install -r requirements.txt
 	if errorlevel 1 (
 		popd
 		echo [Voxen] ERROR: installing the backend dependencies failed.
+		pause
 		exit /b 1
 	)
 )

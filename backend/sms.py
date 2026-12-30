@@ -6,7 +6,7 @@ from twilio.http.http_client import TwilioHttpClient
 from twilio.rest import Client
 
 _FAILED = {"failed", "undelivered", "canceled"}
-_CHECK_AFTER_SECONDS = (0.5, 1, 1.5, 2)
+_FOLLOW_SECONDS = 5
 
 
 def _reason(error_code, text) -> str:
@@ -26,7 +26,8 @@ def send_sms(to_phone: str, message: str) -> dict:
             "error": "Twilio is not set up (ACCOUNT_SID, AUTH_TOKEN and MESSAGING_SERVICE_SID in .env)",
         }
 
-    client = Client(account_sid, auth_token, http_client=TwilioHttpClient(timeout=10))
+    http = TwilioHttpClient(timeout=10)
+    client = Client(account_sid, auth_token, http_client=http)
     try:
         sms = client.messages.create(messaging_service_sid=messaging_service_sid, body=message, to=to_phone)
     except Exception as e:
@@ -35,10 +36,10 @@ def send_sms(to_phone: str, message: str) -> dict:
         return {"success": False, "message": "SMS not sent", "error": _reason(getattr(e, "code", None), text)}
 
     # Twilio accepts a message first and finds out a moment later whether it can be delivered.
-    for seconds in _CHECK_AFTER_SECONDS:
-        if sms.status == "delivered" or sms.status in _FAILED:
-            break
-        time.sleep(seconds)
+    deadline = time.monotonic() + _FOLLOW_SECONDS
+    while sms.status != "delivered" and sms.status not in _FAILED and time.monotonic() < deadline:
+        time.sleep(0.7)
+        http.timeout = max(0.5, deadline - time.monotonic())
         try:
             sms = client.messages(sms.sid).fetch()
         except Exception:
