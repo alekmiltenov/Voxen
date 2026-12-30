@@ -16,7 +16,7 @@ class Settings(BaseModel):
     stable_window_size: int = Field(3, ge=3, le=15)
     min_confidence: float = Field(0.5, ge=0.3, le=0.95)
     low_conf_reset_frames: int = Field(3, ge=1, le=30)
-    stale_timeout_ms: int = Field(300, ge=300, le=5000)
+    stale_timeout_ms: int = Field(1000, ge=300, le=5000)
 
 
 def load():

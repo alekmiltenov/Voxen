@@ -30,7 +30,7 @@ DEFAULTS = [
     "Could",
     "My",
 ]
-WORD = re.compile("[a-zA-Z]+(?:'[a-zA-Z]+)*")
+WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*")  # letters of any language
 # Shown to the language model before the person's words, so that it expects this kind of talk.
 LEAD = "I need some water. Can you help me? My back hurts. Please turn on the TV. I am cold."
 # What people commonly say, so that suggestions are useful before Voxen knows the person.
@@ -95,7 +95,7 @@ class LanguageModel:
         starts = {
             t[1:]: i
             for t, i in self.tokenizer.get_vocab().items()
-            if t.startswith("Ġ") and WORD.fullmatch(t[1:])
+            if re.fullmatch("Ġ[a-zA-Z]+", t)
         }
         self.starts, self.ids = list(starts), torch.tensor(list(starts.values()))
 
@@ -189,9 +189,10 @@ def rank(store, words, prefix, model, limit):
                 add(word, 0.04 * count / (count + 3))
         # Then what follows the last word and the last two words: for everyone, then for this
         # person. The strength says how many observations the ranking so far is worth.
-        for source, strengths in (
-            (FOLLOWERS, (100, 25) if guesses else (5, 3)),
-            (store.ngrams, (24, 12)),
+        # What the person said only once counts little: it may have been a typing mistake.
+        for source, strengths, discount in (
+            (FOLLOWERS, (100, 25) if guesses else (5, 3), 0),
+            (store.ngrams, (24, 12), 0.7),
         ):
             for n, strength in enumerate(strengths, 1):
                 counts = source.get(" ".join(words[-n:]).lower())
@@ -201,7 +202,7 @@ def rank(store, words, prefix, model, limit):
                 for key in scores:
                     scores[key] *= strength / (strength + total)
                 for word, count in counts.items():
-                    add(word, count / (strength + total))
+                    add(word, (count - discount) / (strength + total))
     return [
         {"word": names[key], "score": round(score, 6)}
         for key, score in scores.most_common(limit)
@@ -209,13 +210,15 @@ def rank(store, words, prefix, model, limit):
 
 
 class Sentence(BaseModel):
-    words: list[str] = Field(max_length=256)
+    words: list[str]
 
     @field_validator("words")
     @classmethod
     def split(cls, words):
         # "I need" is one tile but two words, and a typed word can end with a full stop.
-        return WORD.findall(" ".join(words).replace("’", "'"))
+        # "2nd" is left out as a whole, so that nobody is offered "nd".
+        text = " ".join(words).replace("’", "'")
+        return [w for w in re.findall(r"\w+(?:'\w+)*", text) if WORD.fullmatch(w)]
 
 
 class Suggestion(Sentence):

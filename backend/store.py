@@ -62,7 +62,7 @@ class Store:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             self.open(path)
-        except (OSError, sqlite3.Error):
+        except Exception:
             # Speaking matters more than remembering. The file is left as it is.
             logging.getLogger(__name__).exception(
                 "Could not use %s. New words are forgotten when Voxen closes.", path
@@ -71,7 +71,10 @@ class Store:
             self.open(":memory:")
 
     def open(self, path):
-        self.connection = sqlite3.connect(path, check_same_thread=False)
+        self.vocab.clear()
+        self.starters.clear()
+        self.ngrams.clear()
+        self.connection = sqlite3.connect(path, timeout=1, check_same_thread=False)
         self.connection.execute("""CREATE TABLE IF NOT EXISTS counts (
             kind TEXT, context TEXT, word TEXT, count INTEGER, last_used REAL,
             PRIMARY KEY(kind,context,word))""")
@@ -84,6 +87,9 @@ class Store:
                 self.vocab[word] = count
             else:
                 self.ngrams[ctx][word] = count
+        # Everything was readable. Writes once, so that a file that is read-only or in use is noticed
+        # now and not at the first word.
+        self.connection.execute("PRAGMA user_version = 1")
 
     def learn(self, words):
         if not words:
@@ -106,12 +112,17 @@ class Store:
                         [(*key, count, now.timestamp()) for key, count in rows.items()],
                     )
             else:
+                from pymongo import UpdateOne
+
+                writes = defaultdict(list)
                 for (kind, ctx, word), count in rows.items():
                     key = {"context": ctx, "next_word": word} if ctx else {"word": word}
                     update = {"$inc": {"count": count}}
                     if not ctx:
                         update["$set"] = {"last_used": now}
-                    self.db[kind].update_one(key, update, upsert=True)
+                    writes[kind].append(UpdateOne(key, update, upsert=True))
+                for kind, updates in writes.items():
+                    self.db[kind].bulk_write(updates)
             first = words[0]
             self.starters[first] = self.starters.get(first, (0, None))[0] + 1, now
             self.vocab.update(words)

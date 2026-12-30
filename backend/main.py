@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import mimetypes
 import os
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
@@ -144,6 +145,19 @@ async def health(request: Request):
     }
 
 
+# Some Windows programs register .js as plain text, and then the browser would not run the app.
+mimetypes.add_type("text/javascript", ".js")
+
+
+class Pages(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        # After an update nobody should see the old app, and no other website may put Voxen into a frame.
+        response.headers["Cache-Control"] = "no-cache"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+        return response
+
+
 dist = ROOT / "frontend" / "dist"
 if dist.is_dir():
-    app.mount("/", StaticFiles(directory=dist, html=True))
+    app.mount("/", Pages(directory=dist, html=True))

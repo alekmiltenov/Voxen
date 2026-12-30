@@ -65,6 +65,18 @@ def test_browser(client, monkeypatch):
     )
 
 
+def test_pages(tmp_path):
+    (tmp_path / "index.html").write_text("Voxen")
+    (tmp_path / "app.js").touch()
+    pages = TestClient(main.Pages(directory=tmp_path, html=True))
+    headers = pages.get("/").headers
+    assert headers["cache-control"] == "no-cache"
+    assert headers["content-security-policy"] == "frame-ancestors 'self'"
+    again = pages.get("/", headers={"if-none-match": headers["etag"]})
+    assert again.status_code == 304  # nothing is sent twice
+    assert "text/javascript" in pages.get("/app.js").headers["content-type"]
+
+
 @pytest.mark.parametrize(
     "ip,host,local",
     [

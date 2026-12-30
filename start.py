@@ -6,13 +6,17 @@ import subprocess
 import sys
 import time
 import webbrowser
+from http.client import HTTPException
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parent
 FRONT = ROOT / "frontend"
 ENV = ROOT / ".venv"
 URL = "http://127.0.0.1:8000"
+LOCAL = build_opener(
+    ProxyHandler({})
+)  # a school's or company's proxy cannot reach this computer
 
 
 def prepare():
@@ -28,7 +32,8 @@ def prepare():
     python = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     requirements = ROOT / "requirements.txt"
     installed = ENV / "requirements.txt"
-    if not python.exists():
+    if not installed.exists():  # also after a first start that was interrupted
+        print("Preparing Voxen. The first time this takes some minutes.", flush=True)
         subprocess.run([sys.executable, "-m", "venv", ENV], check=True)
     if not installed.exists() or installed.read_bytes() != requirements.read_bytes():
         subprocess.run([python, "-m", "pip", "install", "-r", requirements], check=True)
@@ -50,9 +55,9 @@ def prepare():
 
 def answers():
     try:
-        with urlopen(URL + "/api/health", timeout=0.5) as response:
-            return response.status == 200
-    except OSError:
+        with LOCAL.open(URL + "/api/health", timeout=0.5) as response:
+            return b'"suggestions"' in response.read(5000)
+    except (OSError, HTTPException):  # nobody, or another program
         return False
 
 
