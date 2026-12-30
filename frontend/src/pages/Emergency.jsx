@@ -10,12 +10,13 @@ import { speak } from '../talk/speak.js'
 export default function Emergency() {
   const [isSending, setIsSending] = useState(false)
   const [result, setResult] = useState('')
+  const [note, setNote] = useState('')
 
   async function send() {
     if (isSending) return
     setIsSending(true)
     setResult('')
-    speak('Help! I need help!')
+    speak('Help! I need help!', setNote) // nothing may cover the result
     try {
       const { message } = await post('emergency')
       setResult(message ?? 'The server did not say whether the alert was sent.')
@@ -30,7 +31,7 @@ export default function Emergency() {
   const rows = [[{ id: 'send', label: isSending ? 'Sending…' : 'Send the alert', icon: TriangleAlert, tone: 'danger', run: send }]]
   const nav = useScreen(rows, { back: LAST })
   return (
-    <Screen title="Emergency" nav={nav}>
+    <Screen title="Emergency" note={note} nav={nav}>
       <MessageBar text={result} placeholder="This calls for help with a text message" />
       <Rows rows={rows} nav={nav} />
     </Screen>

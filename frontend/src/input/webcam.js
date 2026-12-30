@@ -10,8 +10,10 @@ const FRAME_MS = 33
 // True while it measures where the middle is. The screen shows a point to look at.
 export const centering = createStore(false)
 const autoCenter = createAutoCenter(24)
+let isRunning = false
 
 export function centerAgain() {
+  if (!isRunning) return
   autoCenter.reset()
   centering.set(true)
 }
@@ -57,6 +59,7 @@ export const webcam = {
 
     function stop() {
       stopped = true
+      isRunning = false
       centering.set(false)
       while (cleanup.length) cleanup.pop()()
     }
@@ -81,6 +84,7 @@ export const webcam = {
         report(directionOf(gaze, center, options()))
       }
       cleanup.push(() => cancelAnimationFrame(frame))
+      isRunning = true
       centerAgain()
       look()
     }).catch((error) => {
