@@ -150,12 +150,13 @@ test('an alert that fails after its screen was left is still shown, also on a ph
 
 test('a failed alert is closed only by a direction that was begun after its first second', async () => {
   const page = await open('emergency', { mode: 'head' })
-  let tilt, alert
-  await page.context().routeWebSocket(/ws\/head/, (socket) => (tilt = (command) => socket.send(JSON.stringify({ command }))))
+  let alert
+  const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
   await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
   await page.context().route(/\/api\/emergency/, (route) => (alert = route))
-  await page.reload()
-  await page.clock.runFor(20000) // finds the server
+  await page.reload() // finds the server
+  const socket = await connected
+  const tilt = (command) => socket.send(JSON.stringify({ command }))
   await page.evaluate(() => (speechSynthesis.getVoices = () => []))
   await page.getByRole('button', { name: 'Send the alert' }).click()
   await page.evaluate(() => (location.hash = '#/speak'))
@@ -240,7 +241,7 @@ test('a value that the server uses but could not save is shown, with the reason'
     if (isSaving) tilt = route.request().postDataJSON()
     return route.fulfill({ status: isSaving ? 500 : 200, json: isSaving ? { detail: 'This works now, but could not be saved.' } : tilt })
   })
-  await page.clock.runFor(20000) // finds the server
+  await page.reload() // finds the server
   const card = page.locator('.card', { hasText: 'Tilt needed' })
   assert.match(await card.innerText(), /20°/)
   await card.getByRole('button').last().click()
