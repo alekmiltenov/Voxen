@@ -66,17 +66,28 @@ test('silence never selects', () => {
   assert.equal(engine('NONE', 9000).command, null)
 })
 
+test('after the browser stood still, old samples do not select', () => {
+  const engine = createEngine(() => settings)
+  for (let time = 0; time <= 300; time += 20) engine('RIGHT', time)
+  // These waited for five seconds. The head is upright again long ago.
+  for (const time of [5300, 5301, 5302]) assert.equal(engine('RIGHT', time).command, null)
+  assert.equal(engine('CENTER', 5303).command, null)
+})
+
 test('reports the progress towards the selection', () => {
   const engine = createEngine(() => settings)
-  const progress = (direction, time) => engine(direction, time).progress
-  assert.equal(progress('RIGHT', 0), 0)
-  assert.equal(progress('RIGHT', 100), 0)
-  assert.equal(progress('RIGHT', 600), 0.5)
-  assert.equal(progress('CENTER', 620), 0.5) // maybe only a flicker
-  assert.equal(progress('CENTER', 720), 0)
-  progress('RIGHT', 1000)
-  assert.equal(progress('RIGHT', 2090), 0.99)
-  assert.equal(progress('NONE', 2095), 0)
+  let time = 0
+  let progress
+  const play = (direction, end) => {
+    for (; time <= end; time += 20) ({ progress } = engine(direction, time))
+    return progress
+  }
+  assert.equal(play('RIGHT', 100), 0)
+  assert.equal(play('RIGHT', 600), 0.5)
+  assert.equal(play('CENTER', 620), 0.5) // maybe only a flicker
+  assert.equal(play('CENTER', 720), 0)
+  assert.equal(play('RIGHT', 1820), 0.98)
+  assert.equal(play('NONE', 1840), 0)
 })
 
 test('changing a setting while the direction is held is not a new movement', () => {

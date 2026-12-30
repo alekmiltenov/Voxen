@@ -31,16 +31,15 @@ export function move(rows, { id, row, col }, direction, span) {
   const next = row + (direction === 'UP' ? -1 : 1)
   if (!rows[next]) return at(rows, row, col, { picked: true })
 
-  const middle = ([left, right]) => (left + right) / 2
-  const from = middle(span(id))
-  const distance = (item) => {
+  const [start, end] = span(id)
+  const middle = (start + end) / 2
+  const distances = rows[next].map((item) => {
     const [left, right] = span(item.id)
-    return [Math.max(left - from, from - right, 0), Math.abs(middle([left, right]) - from)]
-  }
-  const nearer = (a, b) => a[0] - b[0] || a[1] - b[1]
-  const distances = rows[next].map(distance)
-  const best = distances.reduce((best, d, i) => (nearer(d, distances[best]) < 0 ? i : best), 0)
-  return at(rows, next, best, { picked: true })
+    return Math.max(left - middle, middle - right, 0)
+  })
+  // Between two that are equally near it is always the left one: less than a pixel is only how the browser rounds.
+  const nearest = distances.findIndex((distance) => distance < Math.min(...distances) + 1)
+  return at(rows, next, nearest, { picked: true })
 }
 
 // The next row or item lights up.

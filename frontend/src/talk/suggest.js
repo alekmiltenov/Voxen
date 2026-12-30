@@ -17,12 +17,9 @@ const loadNextWords = () =>
   (nextWords ??= import('../../../phrases/common.txt?raw').then(({ default: text }) => createNextWords(text.trim().split(/\r?\n/))))
 
 let socket
-let lastId = 0
-const questions = new Map()
+let question = { id: 0 } // the newest one. Nobody waits for the answers to older ones, and the server may skip them.
 const connect = () => (socket ??= listen('ws/suggest', (answer) => {
-  if (!answer) return questions.clear()
-  questions.get(answer.id)?.(answer.suggestions.map(({ word }) => word))
-  questions.delete(answer.id)
+  if (answer?.id === question.id) question.resolve(answer.suggestions.map(({ word }) => word))
 }))
 
 // Right after the start, so that nobody waits for the first words, and because the server may be away later.
@@ -31,10 +28,9 @@ export function prepareSuggestions() {
   connect()
 }
 
-const askServer = (question) => new Promise((resolve) => {
-  const id = ++lastId
-  questions.set(id, resolve)
-  if (!connect().send({ id, ...question })) resolve([])
+const askServer = (about) => new Promise((resolve) => {
+  question = { id: question.id + 1, resolve }
+  if (!connect().send({ id: question.id, ...about })) resolve([])
 })
 
 async function starters(limit) {

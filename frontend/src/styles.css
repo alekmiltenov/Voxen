@@ -5,7 +5,9 @@
   --line: #3d424c;
   --text: #ffffff;
   --secondary: #b9bec9;
+  --disabled: #8d94a1;
   --amber: #ffd43b; /* only ever means: you are here */
+  --amber-fill: #ffd43b40; /* the same, and the text on it stays readable */
   --danger: #ff6b5e; /* only for emergencies */
   --danger-surface: #42130f;
   --good: #63e6a5;
@@ -57,7 +59,7 @@ button {
 }
 
 button:disabled {
-  color: #7f8694;
+  color: var(--disabled);
   border-color: var(--raised);
   cursor: default;
 }
@@ -100,7 +102,7 @@ button[aria-pressed='true'] {
   position: absolute;
   inset: 0;
   content: '';
-  background: linear-gradient(to top, var(--amber) 0.6rem, rgb(from var(--amber) r g b / 0.3) 0.6rem);
+  background: linear-gradient(to top, var(--amber) 0.6rem, var(--amber-fill) 0.6rem);
   transform: scaleX(var(--progress));
   transform-origin: left;
   transition: transform 0.1s linear;
@@ -108,6 +110,8 @@ button[aria-pressed='true'] {
 
 [data-ring] button[data-here='item'][data-tone='primary']::before,
 [data-ring] button[data-here='item'][aria-pressed='true']::before { background: var(--amber); }
+
+[data-ring] button[data-here='item'] .tile-detail { color: inherit; } /* readable on the fill */
 
 /* The old pages show the name of a body part only where the mouse is. */
 .legacy [data-here] span { opacity: 1 !important; }
@@ -194,14 +198,18 @@ button[aria-pressed='true'] {
 .tile-text { min-width: 0; }
 
 .tile-label {
+  --widest: 13cqi;
+
   display: block;
-  font-size: clamp(18px, min(13cqi, max(var(--label), 26cqh)), 3rem);
+  font-size: clamp(18px, min(var(--widest), max(var(--label), 26cqh)), 3rem);
   line-height: 1.1;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
-.tile-icon + .tile-text .tile-label { font-size: clamp(18px, min(13cqi, max(var(--label), 19cqh)), 3rem); }
+.tile-label[data-long] { --widest: 11cqi; } /* so that "communication" stays in one piece */
+
+.tile-icon + .tile-text .tile-label { font-size: clamp(18px, min(var(--widest), max(var(--label), 19cqh)), 3rem); }
 
 .tile-detail {
   display: block;
@@ -211,7 +219,7 @@ button[aria-pressed='true'] {
   color: var(--secondary);
 }
 
-[aria-pressed='true'] .tile-detail { color: #3d424c; }
+[aria-pressed='true'] .tile-detail { color: var(--line); }
 
 @container (max-height: 7.5rem) {
   .tile-face { flex-direction: row; gap: 0.8rem; }
@@ -238,6 +246,8 @@ button[aria-pressed='true'] {
 }
 
 .actions { display: grid; flex: none; }
+
+:root:has(.large-text) { overflow: hidden; }
 
 .large-text {
   --message: 7rem;
@@ -306,7 +316,7 @@ button[aria-pressed='true'] {
   gap: var(--gap);
   align-items: center;
   margin-top: auto;
-  padding-top: 0.9rem;
+  padding-top: 1.3rem;
 }
 
 .card-buttons .tile:has(.tile-detail) { min-height: 9rem; }
@@ -317,7 +327,7 @@ button[aria-pressed='true'] {
 
 .step { font-size: 2.6rem; line-height: 1; }
 
-.step[aria-disabled='true'] { color: #7f8694; }
+.step[aria-disabled='true'] { color: var(--disabled); }
 
 .card output { grid-row: 1; grid-column: 2; font-size: 2rem; font-weight: 600; text-align: center; }
 

@@ -8,7 +8,13 @@
 // Call it with every sample. Nothing happens between samples, so a sensor that falls silent cannot select.
 // options() gives the present settings: they can change while a direction is held.
 
+// Nobody knows what happened between two samples, so a longer pause counts only this much. Otherwise a direction from
+// before the computer stood still for a second would look as if it had been held all the time, and select something.
+const LONGEST_GAP_MS = 250
+
 export function createEngine(options) {
+  let clock = 0 // the time that counts
+  let last // when the last sample came
   let seen = 'NONE' // what the sensor says
   let steadyAt = 0 // when that starts to count
   let held = 'NONE' // the direction that counts
@@ -67,5 +73,9 @@ export function createEngine(options) {
     return null
   }
 
-  return (direction, time) => ({ command: next(direction, time), progress })
+  return (direction, time) => {
+    clock += Math.min(time - (last ?? time), LONGEST_GAP_MS)
+    last = time
+    return { command: next(direction, clock), progress }
+  }
 }

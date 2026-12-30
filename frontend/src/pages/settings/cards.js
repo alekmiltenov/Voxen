@@ -1,6 +1,7 @@
 import { limits } from '../../settings.js'
 
-// A setting as a card: { id, title, hint, buttons, value }. The buttons are items for useGridNav.
+// A setting as a card: { id, title, hint, buttons, value }. The buttons are items for useGridNav. Their name is what a
+// screen reader and the spoken focus say: "Off" alone would not tell what is off.
 
 const plain = (value) => String(value)
 export const seconds = (ms) => `${ms / 1000} s`
@@ -11,6 +12,7 @@ export function choice({ id, title, hint, value, options, set }) {
   const buttons = options.map((option) => ({
     ...option,
     id: `${id} ${option.value}`,
+    name: [`${title}:`, option.label, option.detail].filter(Boolean).join(' '),
     isOn: option.value === value,
     run: () => set(option.value),
   }))
