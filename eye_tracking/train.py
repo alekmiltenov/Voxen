@@ -1,192 +1,323 @@
-"""
-Trains EyeTrackCNN on data collected by collect.py.
+"""Train EyeTrackCNN with grouped cross-validation on recording blocks.
 
 Usage:
     python -m eye_tracking.train
 
-Reads:  eye_tracking/training_data.db
-Saves:  eye_tracking/model.pt
+Reads:  eye_tracking/training_data.db plus data/gaze.db (if present)
+Saves:  eye_tracking/model.pt (weights only)
 """
 
 import os
-import argparse
 import sqlite3
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+
+import cv2
 import numpy as np
 import torch
-import torch.nn as nn
-from torch.utils.data import Dataset, DataLoader, Subset
-import cv2
+from torch import nn
+from torch.utils.data import DataLoader, Dataset
 
-from eye_tracking.model import EyeTrackCNN, preprocess_eye_frame
+from eye_tracking.collect import USER_DB
+from eye_tracking.model import (
+    IMG_H,
+    IMG_W,
+    LABELS,
+    MODEL_PATH,
+    NUM_CLASSES,
+    EyeTrackCNN,
+    preprocess_eye_frame,
+)
 
-DB         = os.path.join(os.path.dirname(__file__), "training_data.db")
-MODEL_PATH = os.path.join(os.path.dirname(__file__), "model.pt")
-EPOCHS     = 12
-BATCH      = 32
-LR         = 1e-3
-VAL_SPLIT  = 0.20
-DEVICE     = "cuda" if torch.cuda.is_available() else "cpu"
-SEED       = 42
-EARLY_STOP_PATIENCE = 3
-DEFAULT_DOWNSAMPLE_EVERY = 4
-
-
-# ── dataset ───────────────────────────────────────────────────────────────────
-class EyeDataset(Dataset):
-    def __init__(self, db_path, augment=False, rng=None, downsample_every=DEFAULT_DOWNSAMPLE_EVERY):
-        conn = sqlite3.connect(db_path)
-        rows = conn.execute("SELECT id, label, image FROM frames ORDER BY id ASC").fetchall()
-        conn.close()
-
-        self.augment = augment
-        self.rng = rng or np.random.default_rng(SEED)
-        self.downsample_every = max(1, int(downsample_every))
-        self.samples   = []
-        self.labels    = []
-        per_class_seen = {}
-        for _id, label, blob in rows:
-            # Per-class temporal downsampling to reduce near-duplicate neighbors.
-            # Keep every N-th sample inside each class stream.
-            seen = per_class_seen.get(label, 0)
-            per_class_seen[label] = seen + 1
-            if self.downsample_every > 1 and (seen % self.downsample_every) != 0:
-                continue
-
-            img = cv2.imdecode(np.frombuffer(blob, np.uint8), cv2.IMREAD_GRAYSCALE)
-            if img is None:
-                continue
-            img = preprocess_eye_frame(img)
-            # labels stored as 1–5, convert to 0–4 for CrossEntropyLoss
-            y = label - 1
-            self.samples.append((img, y))
-            self.labels.append(y)
-
-    def _augment_brightness(self, img):
-        """Lightweight brightness augmentation: alpha∈[0.8,1.2], beta∈[-15,15]."""
-        alpha = float(self.rng.uniform(0.8, 1.2))
-        beta = float(self.rng.uniform(-15.0, 15.0))
-        return cv2.convertScaleAbs(img, alpha=alpha, beta=beta)
-
-    def __len__(self):
-        return len(self.samples)
-
-    def __getitem__(self, idx):
-        img, label = self.samples[idx]
-        if self.augment:
-            img = self._augment_brightness(img)
-        t = torch.tensor(img / 255.0, dtype=torch.float32).unsqueeze(0)  # (1, H, W)
-        return t, label
+SHIPPED_DB = Path(__file__).with_name("training_data.db")
+PAUSE_SECONDS = 3.0
+N_FOLDS = 5
+EPOCHS = 12
+BATCH_SIZE = 64
+LR = 1.5e-3
+WEIGHT_DECAY = 1e-4
+SEED = 42
 
 
-# ── training ──────────────────────────────────────────────────────────────────
-def train(downsample_every=DEFAULT_DOWNSAMPLE_EVERY):
-    if not os.path.exists(DB):
-        print(f"No database found at {DB}. Run python -m eye_tracking.collect first.")
-        return
+def _parse_ts(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts)
+    except ValueError:
+        return None
 
-    rng = np.random.default_rng(SEED)
-    torch.manual_seed(SEED)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(SEED)
 
-    full_ds = EyeDataset(DB, augment=False, rng=rng, downsample_every=downsample_every)
-    if len(full_ds) == 0:
-        print("Database is empty. Collect some data first.")
-        return
+def load_frames(
+    db_path: Path,
+    *,
+    prepare: bool = False,
+    pause_seconds: float = PAUSE_SECONDS,
+    block_offset: int = 0,
+) -> tuple[list[np.ndarray], list[int], list[int]]:
+    """Load (images, 0-based labels, recording block IDs) from one SQLite DB.
 
-    print(f"Loaded {len(full_ds)} samples from {DB}  (per-class downsample every {max(1, int(downsample_every))})")
+    Stored pictures are loaded as-is by default so collected frames are never
+    preprocessed twice. Set prepare=True only for legacy raw databases.
+    """
+    conn = sqlite3.connect(db_path)
+    rows = conn.execute("SELECT id, label, image, ts FROM frames ORDER BY id ASC").fetchall()
+    conn.close()
 
-    # Stratified random split (80/20), with fixed seed and full shuffle.
-    labels = np.array(full_ds.labels)
-    train_indices = []
-    val_indices = []
-    for cls in sorted(np.unique(labels)):
-        cls_idx = np.where(labels == cls)[0]
-        rng.shuffle(cls_idx)
-        if len(cls_idx) < 2:
-            train_indices.extend(cls_idx.tolist())
+    images: list[np.ndarray] = []
+    labels: list[int] = []
+    blocks: list[int] = []
+    block_id = block_offset - 1
+    prev_label: int | None = None
+    prev_ts: datetime | None = None
+    prev_id: int | None = None
+
+    for row_id, label, blob, ts_raw in rows:
+        if label not in LABELS:
             continue
-        n_val_cls = max(1, int(round(len(cls_idx) * VAL_SPLIT)))
-        if n_val_cls >= len(cls_idx):
-            n_val_cls = max(1, len(cls_idx) - 1)
-        val_indices.extend(cls_idx[:n_val_cls].tolist())
-        train_indices.extend(cls_idx[n_val_cls:].tolist())
+        img = cv2.imdecode(np.frombuffer(blob, np.uint8), cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            continue
+        if prepare:
+            img = preprocess_eye_frame(img)
+        elif img.shape != (IMG_H, IMG_W):
+            img = cv2.resize(img, (IMG_W, IMG_H))
 
-    rng.shuffle(train_indices)
-    rng.shuffle(val_indices)
+        ts = _parse_ts(ts_raw)
+        new_block = prev_label is None or label != prev_label
+        if not new_block:
+            if ts is not None and prev_ts is not None:
+                dt = (ts - prev_ts).total_seconds()
+                new_block = dt > pause_seconds or dt < 0
+            elif prev_id is not None and row_id != prev_id + 1:
+                new_block = True
 
-    train_base = EyeDataset(DB, augment=True, rng=rng, downsample_every=downsample_every)
-    val_base   = EyeDataset(DB, augment=False, rng=rng, downsample_every=downsample_every)
-    train_ds_aug = Subset(train_base, train_indices)
-    val_ds       = Subset(val_base, val_indices)
+        if new_block:
+            block_id += 1
 
-    print(f"Stratified split: train={len(train_indices)}  val={len(val_indices)}")
+        prev_label = label
+        prev_ts = ts
+        prev_id = row_id
 
-    train_dl = DataLoader(train_ds_aug, batch_size=BATCH, shuffle=True,  num_workers=0)
-    val_dl   = DataLoader(val_ds,       batch_size=BATCH, shuffle=False, num_workers=0)
+        images.append(img)
+        labels.append(label - 1)
+        blocks.append(block_id)
 
-    model     = EyeTrackCNN().to(DEVICE)
-    # Model outputs softmax probs → use NLLLoss with log(probs).
-    # CrossEntropyLoss would double-apply softmax and give wrong gradients.
-    criterion = nn.NLLLoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=LR)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=EPOCHS)
+    return images, labels, blocks
 
-    best_val_acc = 0.0
-    epochs_without_improve = 0
 
-    for epoch in range(1, EPOCHS + 1):
+def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Load the shipped dataset plus any personal recordings in data/gaze.db."""
+    # training_data.db was collected before collect.py equalized frames (pixel std 8-43 vs ~74),
+    # so it needs preprocess_eye_frame once; data/gaze.db stores already-prepared PNGs.
+    sources: list[tuple[Path, bool]] = []
+    if SHIPPED_DB.exists():
+        sources.append((SHIPPED_DB, True))
+    if USER_DB.exists():
+        sources.append((USER_DB, False))
+
+    all_imgs: list[np.ndarray] = []
+    all_labels: list[int] = []
+    all_blocks: list[int] = []
+    next_block = 0
+
+    for db_path, needs_prepare in sources:
+        imgs, lbls, blks = load_frames(db_path, prepare=needs_prepare, block_offset=next_block)
+        if not imgs:
+            continue
+        all_imgs.extend(imgs)
+        all_labels.extend(lbls)
+        all_blocks.extend(blks)
+        next_block = max(blks) + 1
+        print(f"Loaded {len(imgs)} frames ({len(set(blks))} blocks) from {db_path}")
+
+    if not all_imgs:
+        raise FileNotFoundError(f"No training frames found in {SHIPPED_DB} or {USER_DB}")
+
+    return (
+        np.stack(all_imgs),
+        np.array(all_labels, dtype=np.int64),
+        np.array(all_blocks, dtype=np.int64),
+    )
+
+
+def make_group_folds(
+    labels: np.ndarray,
+    blocks: np.ndarray,
+    n_folds: int = N_FOLDS,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Split whole recording blocks into k stratified folds with zero block overlap."""
+    by_class: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for block_id in np.unique(blocks):
+        mask = blocks == block_id
+        cls = int(labels[mask][0])
+        by_class[cls].append((int(block_id), int(mask.sum())))
+
+    missing = [LABELS[c + 1] for c in range(NUM_CLASSES) if len(by_class[c]) < 2]
+    if missing:
+        raise ValueError(f"Need at least 2 recording blocks per direction for CV; too few for: {missing}")
+
+    k = min(n_folds, *(len(v) for v in by_class.values()))
+    block_to_fold: dict[int, int] = {}
+    for cls in range(NUM_CLASSES):
+        # Assign largest blocks first to the fold with the fewest frames of this direction.
+        ordered = sorted(by_class[cls], key=lambda item: (-item[1], item[0]))
+        fold_sizes = [0] * k
+        for block_id, count in ordered:
+            fold = int(np.argmin(fold_sizes))
+            block_to_fold[block_id] = fold
+            fold_sizes[fold] += count
+
+    fold_ids = np.array([block_to_fold[int(b)] for b in blocks], dtype=np.int64)
+    return [(np.where(fold_ids != f)[0], np.where(fold_ids == f)[0]) for f in range(k)]
+
+
+def augment_lighting(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Simulate uneven illumination and re-equalize so output stays in the live input domain."""
+    h, w = img.shape
+    angle = float(rng.uniform(0.0, 2.0 * np.pi))
+    strength = float(rng.uniform(0.15, 0.45))
+    yy, xx = np.mgrid[-1.0:1.0:complex(h), -1.0:1.0:complex(w)]
+    illum = 1.0 + strength * (np.cos(angle) * xx + np.sin(angle) * yy)
+    gamma = float(rng.uniform(0.75, 1.35))
+    lit = np.power(np.clip(img.astype(np.float32) / 255.0, 0.0, 1.0), gamma) * illum
+    return cv2.equalizeHist(np.clip(lit * 255.0, 0.0, 255.0).astype(np.uint8))
+
+
+class EyeDataset(Dataset):
+    def __init__(self, imgs: np.ndarray, labels: np.ndarray, indices: np.ndarray, *, augment: bool, seed: int):
+        self.imgs = imgs[indices]
+        self.labels = labels[indices]
+        self.augment = augment
+        self.rng = np.random.default_rng(seed)
+
+    def __len__(self) -> int:
+        return len(self.labels)
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, int]:
+        img = self.imgs[idx]
+        if self.augment and self.rng.random() < 0.7:
+            img = augment_lighting(img, self.rng)
+        tensor = torch.from_numpy(img).float().div(255.0).unsqueeze(0)
+        return tensor, int(self.labels[idx])
+
+
+def fit_model(
+    imgs: np.ndarray,
+    labels: np.ndarray,
+    train_idx: np.ndarray,
+    *,
+    epochs: int = EPOCHS,
+    seed: int = SEED,
+) -> EyeTrackCNN:
+    torch.manual_seed(seed)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    ds = EyeDataset(imgs, labels, train_idx, augment=True, seed=seed)
+    dl = DataLoader(ds, batch_size=BATCH_SIZE, shuffle=True, num_workers=0)
+
+    counts = np.bincount(labels[train_idx], minlength=NUM_CLASSES).astype(np.float32)
+    weights = len(train_idx) / (NUM_CLASSES * np.maximum(counts, 1.0))
+    criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, device=device))
+
+    model = EyeTrackCNN().to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+
+    for _ in range(epochs):
         model.train()
-        total_loss, correct, total = 0.0, 0, 0
-        for imgs, labels in train_dl:
-            imgs, labels = imgs.to(DEVICE), labels.to(DEVICE)
+        for batch_x, batch_y in dl:
+            batch_x, batch_y = batch_x.to(device), batch_y.to(device)
             optimizer.zero_grad()
-            out  = model(imgs)
-            loss = criterion(torch.log(out + 1e-9), labels)  # NLLLoss expects log-probs
-            loss.backward()
+            criterion(model(batch_x), batch_y).backward()
             optimizer.step()
-            total_loss += loss.item() * len(labels)
-            correct    += (out.argmax(1) == labels).sum().item()
-            total      += len(labels)
-
-        model.eval()
-        v_correct, v_total = 0, 0
-        with torch.no_grad():
-            for imgs, labels in val_dl:
-                imgs, labels = imgs.to(DEVICE), labels.to(DEVICE)
-                v_correct += (model(imgs).argmax(1) == labels).sum().item()
-                v_total   += len(labels)
-
-        val_acc = v_correct / v_total
         scheduler.step()
 
-        print(f"epoch {epoch:3d}/{EPOCHS}  "
-              f"loss={total_loss/total:.4f}  "
-              f"train={correct/total:.3f}  "
-              f"val={val_acc:.3f}")
+    return model.cpu().eval()
 
-        if val_acc > best_val_acc:
-            best_val_acc = val_acc
-            torch.save(model.state_dict(), MODEL_PATH)
-            print(f"  ✓ model saved  (val={val_acc:.3f})")
-            epochs_without_improve = 0
-        else:
-            epochs_without_improve += 1
 
-        if epochs_without_improve >= EARLY_STOP_PATIENCE:
-            print(f"  early stopping (no val improvement for {EARLY_STOP_PATIENCE} epochs)")
-            break
+def predict_indices(model: EyeTrackCNN, imgs: np.ndarray, indices: np.ndarray) -> np.ndarray:
+    ds = EyeDataset(imgs, np.zeros(len(imgs), dtype=np.int64), indices, augment=False, seed=SEED)
+    dl = DataLoader(ds, batch_size=128, shuffle=False, num_workers=0)
+    preds: list[np.ndarray] = []
+    model.eval()
+    with torch.inference_mode():
+        for batch_x, _ in dl:
+            preds.append(model(batch_x).argmax(dim=1).numpy())
+    return np.concatenate(preds)
 
-    print(f"\nBest val acc: {best_val_acc:.3f} → {MODEL_PATH}")
+
+def evaluate_predictions(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
+    cm = np.zeros((NUM_CLASSES, NUM_CLASSES), dtype=np.int64)
+    for t, p in zip(y_true, y_pred, strict=True):
+        cm[int(t), int(p)] += 1
+
+    totals = cm.sum(axis=1)
+    per_class = {
+        c + 1: float(cm[c, c] / totals[c]) if totals[c] > 0 else 0.0
+        for c in range(NUM_CLASSES)
+    }
+    return {
+        "overall": float((y_true == y_pred).mean()),
+        "balanced": float(np.mean(list(per_class.values()))),
+        "per_class": per_class,
+        "confusion": cm,
+    }
+
+
+def format_report(metrics: dict) -> str:
+    cm = metrics["confusion"]
+    lines = [
+        f"Overall accuracy : {metrics['overall'] * 100:.2f}%",
+        f"Balanced accuracy: {metrics['balanced'] * 100:.2f}%",
+        "",
+        "Per-direction accuracy:",
+    ]
+    for label, name in LABELS.items():
+        c = label - 1
+        lines.append(f"  {name:6s}: {metrics['per_class'][label] * 100:6.2f}%  ({cm[c, c]}/{cm[c].sum()})")
+
+    short = [LABELS[i][:3] for i in range(1, NUM_CLASSES + 1)]
+    lines.append("")
+    lines.append("Confusion matrix (rows = true, cols = predicted):")
+    lines.append("        " + " ".join(f"{s:>5s}" for s in short))
+    for c in range(NUM_CLASSES):
+        row = " ".join(f"{cm[c, j]:5d}" for j in range(NUM_CLASSES))
+        lines.append(f"  {LABELS[c + 1]:6s}{row}")
+    return "\n".join(lines)
+
+
+def train() -> dict:
+    torch.set_num_threads(min(4, os.cpu_count() or 1))
+    cv2.setNumThreads(1)
+
+    imgs, labels, blocks = load_all_data()
+    folds = make_group_folds(labels, blocks, n_folds=N_FOLDS)
+    print(f"\nRunning {len(folds)}-fold grouped cross-validation across {len(np.unique(blocks))} blocks...", flush=True)
+
+    oof_preds = np.full(len(labels), -1, dtype=np.int64)
+    for fold_idx, (tr_idx, val_idx) in enumerate(folds):
+        model = fit_model(imgs, labels, tr_idx, epochs=EPOCHS, seed=SEED + fold_idx)
+        fold_preds = predict_indices(model, imgs, val_idx)
+        oof_preds[val_idx] = fold_preds
+        fold_m = evaluate_predictions(labels[val_idx], fold_preds)
+        print(
+            f"  fold {fold_idx + 1}/{len(folds)}  val={len(val_idx):4d}  "
+            f"acc={fold_m['overall'] * 100:.2f}%  bal={fold_m['balanced'] * 100:.2f}%",
+            flush=True,
+        )
+
+    metrics = evaluate_predictions(labels, oof_preds)
+    print("\nGrouped CV results (unseen recording blocks):")
+    print(format_report(metrics), flush=True)
+
+    print(f"\nTraining final model on all {len(labels)} frames...", flush=True)
+    final_model = fit_model(imgs, labels, np.arange(len(labels)), epochs=EPOCHS, seed=SEED)
+    torch.save(final_model.state_dict(), MODEL_PATH)
+    print(f"Saved weights to {MODEL_PATH}", flush=True)
+    return metrics
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Train EyeTrackCNN")
-    parser.add_argument(
-        "--downsample-every",
-        type=int,
-        default=DEFAULT_DOWNSAMPLE_EVERY,
-        help="Keep every N-th frame per class to reduce temporal duplicates (default: 4)",
-    )
-    args = parser.parse_args()
-    train(downsample_every=args.downsample_every)
+    train()
