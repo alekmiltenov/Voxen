@@ -69,19 +69,34 @@ def test_a_second_start_only_opens_the_browser(monkeypatch):
     start.webbrowser.open.assert_called_once_with(start.URL)
 
 
-def test_another_program_on_the_port_is_reported(monkeypatch):
-    monkeypatch.setattr(start, "prepare", lambda: 1 / 0)
+@pytest.fixture
+def program(monkeypatch):
+    """Listens on the port of Voxen, which is another one than usual here."""
     with socket.create_server(("127.0.0.1", 0)) as program:
         port = program.getsockname()[1]
         monkeypatch.setattr(start, "PORT", port)
         monkeypatch.setattr(start, "URL", f"http://127.0.0.1:{port}")
-        with pytest.raises(SystemExit, match=f"Port {port} is taken"):
-            start.main()
+        yield program
+
+
+def test_another_program_on_the_port_is_reported(program, monkeypatch):
+    monkeypatch.setattr(start, "prepare", lambda: 1 / 0)
+    with pytest.raises(SystemExit, match=f"Port {start.PORT} is taken"):
+        start.main()
+
+
+def test_a_second_start_does_not_install_next_to_the_first(program, monkeypatch):
+    program.close()
+    steps = iter([start.main, lambda: 1 / 0])
+    monkeypatch.setattr(start, "prepare", lambda: next(steps)())
+    with pytest.raises(SystemExit, match="still starting in another window"):
+        start.main()
 
 
 def test_browser_opens_once_after_health(monkeypatch):
     monkeypatch.setattr(start, "prepare", lambda: "python")
     monkeypatch.setattr(start, "is_taken", lambda: False)
+    monkeypatch.setattr(start, "PORT", 0)  # any free one
     proc = MagicMock()
     proc.poll.side_effect = [None, None, None, None, None, 0]
     proc.returncode = 0
