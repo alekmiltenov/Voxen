@@ -78,7 +78,7 @@ export function watchPointer(showProgress, showRing, onUse) {
   }
 
   function rest(before, rested) {
-    if (!tile.isConnected) return leave() // another screen has opened
+    if (!tile.isConnected || tile.closest('[inert]')) return leave() // another screen has opened, also on top
     const now = performance.now()
     rested += Math.min(now - before, LONGEST_GAP_MS)
     const progress = Math.min(rested / settings.get().restMs, 1)

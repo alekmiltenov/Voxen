@@ -67,6 +67,20 @@ const lit = (page) => page.evaluate(() => window.lit())
 const missed = (page, reached) =>
   page.evaluate((reached) => buttons().filter((_, i) => !reached.includes(i)).map(nameOf), [...reached])
 
+// Somebody who tilts the head. The returned function holds a direction for some milliseconds.
+async function wearHeadset(page) {
+  const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
+  await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
+  await page.reload() // finds the server
+  const socket = await connected
+  return async (command, ms) => {
+    for (let passed = 0; passed < ms; passed += 50) {
+      socket.send(JSON.stringify({ command }))
+      await page.clock.runFor(50)
+    }
+  }
+}
+
 // Contrast, names, roles and more, as far as a program can judge.
 async function assertAccessible(page) {
   await page.clock.resume() // axe-core waits now and then
@@ -284,19 +298,9 @@ describe('the alarm', { concurrency: true }, () => {
 
 test('what appears by itself is closed only by a direction that was begun after its first second', async () => {
   const page = await open('speak', { mode: 'head' })
-  const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
-  await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
-  await page.reload() // finds the server
-  const socket = await connected
-  const tilt = (command) => socket.send(JSON.stringify({ command }))
+  const hold = await wearHeadset(page)
   await page.evaluate(() => (speechSynthesis.getVoices = () => []))
   for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
-  const hold = async (direction, ms) => {
-    for (let passed = 0; passed < ms; passed += 50) {
-      tilt(direction)
-      await page.clock.runFor(50)
-    }
-  }
   const large = page.locator('.large-text')
   await hold('CENTER', 1500)
   await hold('RIGHT', 3000) // half a second later the sentence is shown, because no voice has come
@@ -309,6 +313,18 @@ test('what appears by itself is closed only by a direction that was begun after 
   await hold('CENTER', 2900)
   await hold('RIGHT', 2500)
   assert.match(await large.innerText({ timeout: 2000 }), /no voice[^]*I need/)
+})
+
+test('a resting pointer selects nothing behind what appears by itself', async () => {
+  const page = await open('speak', { rest: true })
+  await page.evaluate(() => (speechSynthesis.getVoices = () => []))
+  for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
+  await page.clock.runFor(1500)
+  await page.getByRole('button', { name: 'Back', exact: true }).hover()
+  await page.clock.runFor(1000) // half a second later the sentence is shown, because no voice has come
+  await page.locator('.large-text').waitFor({ timeout: 2000 })
+  await page.clock.runFor(3000)
+  assert.equal(await page.evaluate(() => location.hash), '#/speak')
 })
 
 test('what appears by itself is not closed by a key, a tap or a resting pointer that came a little late', async () => {
@@ -394,6 +410,15 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     await page.getByRole('button', { name: 'No, go back' }).tap()
     await page.locator('.large-text').waitFor({ state: 'detached', timeout: 2000 })
     assert.equal(await input(page), 'Settings. Input: Head tilt')
+  })
+
+  test('reading the question is no answer', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    const hold = await wearHeadset(page)
+    await page.getByRole('button', { name: 'Select with: Middle' }).click()
+    await hold('LEFT', 300)
+    await hold('CENTER', 4000)
+    assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
   })
 
   test('one that works can be kept', async () => {

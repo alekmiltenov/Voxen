@@ -85,6 +85,12 @@ def test_another_program_on_the_port_is_reported(program, monkeypatch):
         start.main()
 
 
+def test_two_starts_at_the_same_moment(program, monkeypatch):
+    monkeypatch.setattr(start, "is_taken", lambda: False)  # the other one came later
+    with pytest.raises(SystemExit, match=f"Port {start.PORT} is taken"):
+        start.main()
+
+
 def test_a_second_start_does_not_install_next_to_the_first(program, monkeypatch):
     program.close()
     steps = iter([start.main, lambda: 1 / 0])
@@ -118,3 +124,4 @@ def test_browser_opens_once_after_health(monkeypatch):
     except SystemExit as exc:
         assert exc.code == 0
     browser.assert_called_once_with(start.URL)
+    assert local.open.call_count == 5  # not before Voxen itself answers
