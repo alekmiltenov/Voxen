@@ -70,6 +70,12 @@ def allowed(scope):
     if scope["type"] == "websocket" and scope["path"] in SENSORS:
         # The ESP32 library calls itself file://. A website always sends its own address.
         return origin in ("", "file://")
+    if (
+        headers.get("sec-fetch-site") == "cross-site"
+        and headers.get("sec-fetch-dest") != "document"
+    ):
+        # A picture or a frame on another website sends no Origin. A link may still open Voxen.
+        return False
     host = headers.get("host", "").lower()
     try:
         name = urlsplit("//" + host).hostname or ""

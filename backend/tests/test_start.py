@@ -10,6 +10,7 @@ def test_launcher_rebuilds_only_after_changes(tmp_path, monkeypatch):
     env = root / ".venv"
     front.mkdir(parents=True)
     (root / "requirements.txt").write_text("fastapi")
+    (front / "package-lock.json").touch()
     monkeypatch.setattr(start, "ROOT", root)
     monkeypatch.setattr(start, "ENV", env)
     monkeypatch.setattr(start, "FRONT", front)
@@ -23,6 +24,9 @@ def test_launcher_rebuilds_only_after_changes(tmp_path, monkeypatch):
             python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
             python.parent.mkdir(parents=True)
             python.touch()
+        if "ci" in args:
+            (front / "node_modules").mkdir(exist_ok=True)
+            (front / "node_modules/.package-lock.json").touch()
         if "build" in args:
             (front / "dist").mkdir(exist_ok=True)
             (front / "dist/index.html").touch()
@@ -37,8 +41,21 @@ def test_launcher_rebuilds_only_after_changes(tmp_path, monkeypatch):
     (front / "index.html").touch()
     os.utime(front / "dist/index.html", (1, 1))
     start.prepare()
-    assert len(calls) == 3
+    assert len(calls) == 2
     assert "install" in calls[0] and "build" in calls[-1]
+    calls.clear()
+    os.utime(front / "dist/index.html", (1, 1))
+    os.utime(front / "node_modules/.package-lock.json", (1, 1))
+    start.prepare()
+    assert "ci" in calls[0] and "build" in calls[-1]
+
+
+def test_a_second_start_only_opens_the_browser(monkeypatch):
+    monkeypatch.setattr(start, "answers", lambda: True)
+    monkeypatch.setattr(start, "prepare", lambda: 1 / 0)
+    monkeypatch.setattr(start.webbrowser, "open", MagicMock())
+    start.main()
+    start.webbrowser.open.assert_called_once_with(start.URL)
 
 
 def test_browser_opens_once_after_health(monkeypatch):
@@ -49,7 +66,8 @@ def test_browser_opens_once_after_health(monkeypatch):
     monkeypatch.setattr(start.subprocess, "Popen", lambda *a, **k: proc)
     response = MagicMock()
     response.__enter__.return_value.status = 200
-    monkeypatch.setattr(start, "urlopen", MagicMock(side_effect=[OSError(), response]))
+    urlopen = MagicMock(side_effect=[OSError(), OSError(), response])
+    monkeypatch.setattr(start, "urlopen", urlopen)
     browser = MagicMock()
     monkeypatch.setattr(start.webbrowser, "open", browser)
     try:

@@ -40,12 +40,27 @@ def prepare():
     if not index.exists() or any(
         p.stat().st_mtime > index.stat().st_mtime for p in sources
     ):
-        subprocess.run([npm, "ci"], cwd=FRONT, check=True)
+        lock = FRONT / "package-lock.json"
+        modules = FRONT / "node_modules/.package-lock.json"  # npm writes it at the end
+        if not modules.exists() or lock.stat().st_mtime > modules.stat().st_mtime:
+            subprocess.run([npm, "ci"], cwd=FRONT, check=True)
         subprocess.run([npm, "run", "build"], cwd=FRONT, check=True)
     return python
 
 
+def answers():
+    try:
+        with urlopen(URL + "/api/health", timeout=0.5) as response:
+            return response.status == 200
+    except OSError:
+        return False
+
+
 def main():
+    if answers():
+        print("Voxen is already running.")
+        webbrowser.open(URL)
+        return
     python = prepare()
     server = subprocess.Popen(
         [
@@ -62,20 +77,19 @@ def main():
         cwd=ROOT,
     )
     try:
-        while server.poll() is None:
-            try:
-                with urlopen(URL + "/api/health", timeout=1) as response:
-                    if response.status == 200:
-                        break
-            except OSError:
-                time.sleep(0.15)
+        while server.poll() is None and not answers():
+            time.sleep(0.1)
         if server.poll() is None:
             webbrowser.open(URL)
         raise SystemExit(server.wait())
     except KeyboardInterrupt:
         pass
     finally:
-        if server.poll() is None:
+        try:
+            server.wait(
+                4
+            )  # Ctrl+C reaches the server too, and it needs a moment to finish
+        except subprocess.TimeoutExpired:
             server.terminate()
             server.wait()
 

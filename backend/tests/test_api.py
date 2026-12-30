@@ -44,6 +44,10 @@ def test_browser(client, monkeypatch):
             client.websocket_connect("/ws/suggest", headers=headers),
         ):
             pass
+    other = {"sec-fetch-site": "cross-site"}
+    for dest, status in (("image", 403), ("iframe", 403), ("document", 200)):
+        asked = client.get("/api/health", headers={**other, "sec-fetch-dest": dest})
+        assert asked.status_code == status
     assert client.post("/api/emergency").status_code == 502
     monkeypatch.setattr(
         emergency,
@@ -170,7 +174,7 @@ def test_camera(client):
             cam.send_bytes(jpeg)
             assert out.receive_json()["name"] == "LEFT"
             assert out.receive_json() == gaze.NONE
-            cam.send_bytes(jpeg)
+            cam.send_bytes(jpeg + bytes(4))
             assert out.receive_json()["ready"]
         assert out.receive_json() == gaze.NONE
 

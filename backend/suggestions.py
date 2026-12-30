@@ -147,21 +147,13 @@ def starters(store, limit):
     now = datetime.now(UTC)
 
     def score(entry):
-        _, count, last = entry
+        count, last = entry[1]
         return count**0.5 / (1 + max(0, (now - last).total_seconds()) / 86400)
 
-    known = {}
     with store.lock:
-        # Older versions stored every word in lower case. The newest spelling is shown.
-        for word, (count, last) in sorted(
-            store.starters.items(), key=lambda s: s[1][1]
-        ):
-            _, before, _ = known.get(word.lower(), ("", 0, None))
-            known[word.lower()] = word, before + count, last
+        items = sorted(store.starters.items(), key=score, reverse=True)
     results = {}
-    for word, count, _ in sorted(known.values(), key=score, reverse=True) + [
-        (w, 0, None) for w in DEFAULTS
-    ]:
+    for word, (count, _) in items + [(w, (0, None)) for w in DEFAULTS]:
         results.setdefault(word.lower(), {"word": display(word), "count": count})
     return list(results.values())[:limit]
 

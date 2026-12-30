@@ -88,6 +88,11 @@ class Store:
     def learn(self, words):
         if not words:
             return
+        # One spelling for each word, the one older versions stored too: "I" and the first word in lower case.
+        words = [
+            word.lower() if i == 0 or word.split("'")[0] == "I" else word
+            for i, word in enumerate(words)
+        ]
         rows = Counter([("starter_words", "", words[0])])
         rows.update(("vocabulary", "", word) for word in words)
         rows.update(("ngrams", *pair) for pair in followers(words))

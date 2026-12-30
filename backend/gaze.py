@@ -56,12 +56,9 @@ class Camera(Sensor):
         self.output.publish(NONE)
 
     def ingest(self, msg):
-        data = msg.get("bytes")
-        if (
-            not data
-            or not data.startswith(b"\xff\xd8")
-            or not data.endswith(b"\xff\xd9")
-        ):
+        # Some cameras fill the end of the picture with zeros.
+        data = (msg.get("bytes") or b"").rstrip(b"\0")
+        if not (data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9")):
             return
         self.deadline.reschedule(asyncio.get_running_loop().time() + 10)
         self.refresh(self.settings.stale_timeout_ms / 1000)

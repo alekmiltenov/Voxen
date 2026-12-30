@@ -70,12 +70,21 @@ def test_starters(store):
         "i": (3, now - timedelta(hours=2)),
         "help": (1, now),
         "old": (5, now - timedelta(days=20)),
-        "I": (1, now - timedelta(hours=3)),
     }
-    found = starters(store, 12)
-    words = [s["word"] for s in found]
-    assert words[:3] == ["I", "help", "old"] and found[0]["count"] == 4
+    words = [s["word"] for s in starters(store, 12)]
+    assert words[:3] == ["I", "help", "old"]
     assert len({w.lower() for w in words}) == 12
+
+
+def test_words_of_older_versions_count_on(store):
+    now = datetime.now(UTC)
+    store.starters = {"i": (3, now), "help": (3, now)}
+    store.vocab = Counter({"i": 3, "help": 3})
+    store.learn(["Help", "me"])
+    store.learn(["I", "said", "I'm", "Maria"])
+    assert {w: count for w, (count, _) in store.starters.items()} == {"i": 4, "help": 4}
+    assert store.vocab["i"] == 4 and store.vocab["help"] == 4
+    assert set(store.vocab) == {"i", "help", "me", "said", "i'm", "Maria"}
 
 
 def test_a_file_that_cannot_be_used_does_not_stop_voxen(store, monkeypatch, tmp_path):
