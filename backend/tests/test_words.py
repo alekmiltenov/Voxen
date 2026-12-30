@@ -1,12 +1,14 @@
+import os
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
+from pymongo import UpdateOne
 
 from backend import suggestions
 from backend.store import Store
-from backend.suggestions import complete, rank, starters
+from backend.suggestions import Sentence, complete, rank, starters
 
 
 @pytest.fixture
@@ -64,6 +66,23 @@ def test_whole_words_and_habits(store, monkeypatch):
         db.connection.close()
 
 
+def test_a_word_used_once_is_offered_but_not_first(store):
+    def after(text):
+        return [v["word"] for v in rank(store, text.split(), "", None, 8)]
+
+    before = after("My")
+    store.learn(["My", "hesd", "hurts"])
+    assert after("My")[0] == before[0]
+    for _ in range(5):
+        store.learn(["My", "Grandma", "hurts"])
+    assert after("My")[0] == "Grandma"
+
+
+def test_only_whole_words_are_learned():
+    said = ["Call José", "on", "the", "2nd", "I’m", "fine."]
+    assert Sentence(words=said).words == ["Call", "José", "on", "the", "I'm", "fine"]
+
+
 def test_starters(store):
     now = datetime.now(UTC)
     store.starters = {
@@ -90,13 +109,16 @@ def test_words_of_older_versions_count_on(store):
 def test_a_file_that_cannot_be_used_does_not_stop_voxen(store, monkeypatch, tmp_path):
     damaged = tmp_path / "damaged.db"
     damaged.write_text("not a database, but maybe someone can repair it")
-    for path in (damaged, tmp_path):
+    locked = tmp_path / "words.db"  # made by the store above
+    os.chmod(locked, 0o400)
+    for path in (damaged, locked, tmp_path):
         monkeypatch.setenv("VOXEN_DB", str(path))
         words = Store()
         assert words.kind == "memory"
         words.learn(["I", "need"])
         assert words.ngrams["i"]["need"] == 1
         words.connection.close()
+    os.chmod(locked, 0o600)
     assert damaged.read_text().startswith("not a database")
 
 
@@ -111,11 +133,12 @@ def test_mongo(store, monkeypatch, caplog):
     assert words.kind == "mongodb"
     words.learn(["i", "need"])
     assert words.ngrams["i"]["need"] == 3
-    db.ngrams.update_one.assert_called_once_with(
-        {"context": "i", "next_word": "need"}, {"$inc": {"count": 1}}, upsert=True
+    pair = {"context": "i", "next_word": "need"}
+    db.ngrams.bulk_write.assert_called_once_with(
+        [UpdateOne(pair, {"$inc": {"count": 1}}, upsert=True)]
     )
     for col in (db.vocabulary, db.starter_words):
-        assert "last_used" in col.update_one.call_args.args[1]["$set"]
+        assert "last_used" in str(col.bulk_write.call_args)
     mongo.side_effect = TimeoutError()
     fallback = Store()
     assert fallback.kind == "sqlite" and "MongoDB unavailable" in caplog.text

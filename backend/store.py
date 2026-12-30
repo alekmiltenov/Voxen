@@ -75,6 +75,8 @@ class Store:
         self.connection.execute("""CREATE TABLE IF NOT EXISTS counts (
             kind TEXT, context TEXT, word TEXT, count INTEGER, last_used REAL,
             PRIMARY KEY(kind,context,word))""")
+        # Writes once, so that a file that is read-only or in use is noticed now and not at the first word.
+        self.connection.execute("PRAGMA user_version = 1")
         for kind, ctx, word, count, last in self.connection.execute(
             "SELECT * FROM counts"
         ):
@@ -106,12 +108,17 @@ class Store:
                         [(*key, count, now.timestamp()) for key, count in rows.items()],
                     )
             else:
+                from pymongo import UpdateOne
+
+                writes = defaultdict(list)
                 for (kind, ctx, word), count in rows.items():
                     key = {"context": ctx, "next_word": word} if ctx else {"word": word}
                     update = {"$inc": {"count": count}}
                     if not ctx:
                         update["$set"] = {"last_used": now}
-                    self.db[kind].update_one(key, update, upsert=True)
+                    writes[kind].append(UpdateOne(key, update, upsert=True))
+                for kind, updates in writes.items():
+                    self.db[kind].bulk_write(updates)
             first = words[0]
             self.starters[first] = self.starters.get(first, (0, None))[0] + 1, now
             self.vocab.update(words)

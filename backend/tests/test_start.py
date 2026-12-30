@@ -17,13 +17,13 @@ def test_launcher_rebuilds_only_after_changes(tmp_path, monkeypatch):
     monkeypatch.setattr(start.shutil, "which", lambda name: name)
     monkeypatch.setattr(start.subprocess, "check_output", lambda *a, **kw: "v22.12.0")
     calls = []
+    # A first start that was interrupted left Python there, but not yet pip.
+    python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    python.parent.mkdir(parents=True)
+    python.touch()
 
     def run(args, **kwargs):
         calls.append(args)
-        if "venv" in args:
-            python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-            python.parent.mkdir(parents=True)
-            python.touch()
         if "ci" in args:
             (front / "node_modules").mkdir(exist_ok=True)
             (front / "node_modules/.package-lock.json").touch()
@@ -33,7 +33,7 @@ def test_launcher_rebuilds_only_after_changes(tmp_path, monkeypatch):
 
     monkeypatch.setattr(start.subprocess, "run", run)
     start.prepare()
-    assert len(calls) == 4
+    assert len(calls) == 4 and "venv" in calls[0]
     calls.clear()
     start.prepare()
     assert not calls
@@ -66,8 +66,9 @@ def test_browser_opens_once_after_health(monkeypatch):
     monkeypatch.setattr(start.subprocess, "Popen", lambda *a, **k: proc)
     response = MagicMock()
     response.__enter__.return_value.status = 200
-    urlopen = MagicMock(side_effect=[OSError(), OSError(), response])
-    monkeypatch.setattr(start, "urlopen", urlopen)
+    local = MagicMock()
+    local.open.side_effect = [OSError(), OSError(), response]
+    monkeypatch.setattr(start, "LOCAL", local)
     browser = MagicMock()
     monkeypatch.setattr(start.webbrowser, "open", browser)
     try:
