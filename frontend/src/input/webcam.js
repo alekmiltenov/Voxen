@@ -74,7 +74,7 @@ export const webcam = {
         const gaze = estimator.estimate(landmarks)
         if (centering.get()) {
           const measured = autoCenter.update(gaze)
-          if (!measured.ready) return report('NONE')
+          if (!measured.ready) return report('CENTER') // it sees the face, but cannot tell a direction yet
           center = measured.center
           centering.set(false)
         }

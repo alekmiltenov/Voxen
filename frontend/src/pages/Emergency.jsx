@@ -20,7 +20,7 @@ export default function Emergency() {
       const { message } = await post('emergency')
       setResult(message ?? 'The server did not say whether the alert was sent.')
     } catch (error) {
-      setResult(`The alert was NOT sent. ${error.message} Call for help out loud.`)
+      setResult(`The alert was NOT sent. Call for help out loud. Reason: ${error.message}`)
     }
     setIsSending(false)
   }

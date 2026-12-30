@@ -25,7 +25,7 @@ function Card({ title, hint, value, buttons, columns, nav }) {
           {row.map(({ id, sign, name, label, detail, icon, isOn, isAtEnd }) => sign ? (
             <button key={id} type="button" className="step" aria-label={name} aria-disabled={isAtEnd} {...nav.tile(id)}>{sign}</button>
           ) : (
-            <Tile key={id} label={label} detail={detail} icon={icon} aria-pressed={isOn} {...nav.tile(id)} />
+            <Tile key={id} label={label} detail={detail} icon={icon} aria-label={name} aria-pressed={isOn} {...nav.tile(id)} />
           ))}
           {value !== undefined && <output>{value}</output>}
         </div>
