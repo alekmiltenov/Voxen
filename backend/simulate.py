@@ -43,8 +43,8 @@ def play(url, direction):
         else ["LEFT", "CENTER", "RIGHT", "CENTER", "UP", "CENTER", "DOWN", "CENTER"]
     )
     with (
-        connect(url + "/ws/esp32/camera") as camera,
-        connect(url + "/ws/esp32/imu") as imu,
+        connect(url + "/ws/esp32/camera", proxy=None) as camera,
+        connect(url + "/ws/esp32/imu", proxy=None) as imu,
     ):
         for name in cycle(sequence):
             x, y = TILTS[name]
