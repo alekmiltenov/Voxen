@@ -90,13 +90,17 @@ def main():
         print("Voxen is already running.")
         webbrowser.open(URL)
         return
-    if is_taken():
+    try:
+        # Holds the port meanwhile, so that a second start does not install into the same folder.
+        port = None if is_taken() else socket.create_server(("127.0.0.1", PORT))
+    except OSError:  # another start was a moment faster
+        port = None
+    if not port:
         raise SystemExit(
             f"Port {PORT} is taken. If Voxen is still starting in another window, wait for it. "
             "Otherwise close the program that uses this port, then start Voxen again."
         )
-    # Holds the port meanwhile, so that a second start does not install into the same folder.
-    with socket.create_server(("127.0.0.1", PORT)):
+    with port:
         python = prepare()
     server = subprocess.Popen(
         [
