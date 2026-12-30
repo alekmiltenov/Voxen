@@ -1,0 +1,84 @@
+from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.store import Store
+from backend.suggestions import complete, rank, starters
+
+
+@pytest.fixture
+def store(monkeypatch, tmp_path):
+    monkeypatch.setenv("VOXEN_DB", str(tmp_path / "words.db"))
+    monkeypatch.setenv("MONGO_URI", "")
+    db = Store()
+    yield db
+    db.connection.close()
+
+
+class Fake:
+    def predict(self, words, prefix):
+        return list(
+            complete(
+                [("wat", 0.6), ("a", 0.2), ("i", 0.1), ("b", 0.05), ("hel", 0.05)],
+                [
+                    ["er", "Ġnew", "'", "Ġa", "p"],
+                    [".", "x", "ll", "x", "ful"],
+                    ["x", "x", "Ġgo", "x", "ly"],
+                ],
+            )
+        )
+
+
+def test_whole_words_and_habits(store):
+    def results(prefix=""):
+        return [v["word"] for v in rank(store, ["I", "need"], prefix, Fake(), 8)]
+
+    assert results() == ["water", "a", "I'll"]
+    store.learn(["I", "need", "Tea"])
+    assert results()[0] == "water"
+    for _ in range(14):
+        store.learn(["I", "need", "Tea"])
+    assert results()[0] == "Tea"
+    assert results("tE")[0] == "Tea"
+    assert all(w.lower().startswith("wa") for w in results("wa"))
+    db = Store()
+    try:
+        assert db.ngrams["i need"]["Tea"] == 15 and db.vocab["Tea"] == 15
+        assert starters(db, 12)[0] == {"word": "I", "count": 15}
+    finally:
+        db.connection.close()
+
+
+def test_starters(store):
+    now = datetime.now(UTC)
+    store.starters = {
+        "i": (3, now - timedelta(hours=2)),
+        "help": (1, now),
+        "old": (5, now - timedelta(days=20)),
+    }
+    words = [s["word"] for s in starters(store, 12)]
+    assert words[:3] == ["I", "help", "old"]
+    assert len({w.lower() for w in words}) == 12
+
+
+def test_mongo(store, monkeypatch, caplog):
+    mongo = MagicMock()
+    db = mongo.return_value["voxen"]
+    db.__getitem__.side_effect = lambda name: getattr(db, name)
+    db.ngrams.find.return_value = [{"context": "i", "next_word": "need", "count": 2}]
+    monkeypatch.setattr("pymongo.MongoClient", mongo)
+    monkeypatch.setenv("MONGO_URI", "fake")
+    words = Store()
+    assert words.kind == "mongodb"
+    words.learn(["i", "need"])
+    assert words.ngrams["i"]["need"] == 3
+    db.ngrams.update_one.assert_called_once_with(
+        {"context": "i", "next_word": "need"}, {"$inc": {"count": 1}}, upsert=True
+    )
+    for col in (db.vocabulary, db.starter_words):
+        assert "last_used" in col.update_one.call_args.args[1]["$set"]
+    mongo.side_effect = TimeoutError()
+    fallback = Store()
+    assert fallback.kind == "sqlite" and "MongoDB unavailable" in caplog.text
+    fallback.connection.close()
