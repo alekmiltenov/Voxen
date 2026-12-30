@@ -120,6 +120,7 @@ export default function Actions() {
 
   const [status,  setStatus]  = useState(null);
   const statusTimer = useRef(null);
+  const sending = useRef(false);
   // Every message replaces the one before it together with its timer.
   const show = (msg, ok, ms) => {
     clearTimeout(statusTimer.current);
@@ -134,6 +135,8 @@ export default function Actions() {
     if (id === 1) { navigate("/food-and-water"); return; }
     if (id === 3) { navigate("/ai-chat"); return; }
     if (id === 4) { navigate("/pain"); return; }
+    if (sending.current) return; // one alert at a time, or an older answer could replace a newer one
+    sending.current = true;
     show("Sending the alert…", true);
     try {
       const res = await apiPost("/actions/execute", { action: id });
@@ -141,6 +144,7 @@ export default function Actions() {
     } catch (e) {
       show(`Alert NOT sent: ${e.message}`, false); // stays on the screen
     }
+    sending.current = false;
   };
 
   const dwellRef = useRef({ idx: null, start: 0, fired: false });
