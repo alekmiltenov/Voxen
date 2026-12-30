@@ -1,0 +1,37 @@
+import { limits } from '../../settings.js'
+
+// A setting as a card: { id, title, hint, buttons, value }. The buttons are items for useGridNav.
+
+const plain = (value) => String(value)
+export const seconds = (ms) => `${ms / 1000} s`
+export const percent = (part) => `${Math.round(part * 100)} %`
+
+// options: [{ value, label, detail, icon }]
+export function choice({ id, title, hint, value, options, set }) {
+  const buttons = options.map((option) => ({
+    ...option,
+    id: `${id} ${option.value}`,
+    isOn: option.value === value,
+    run: () => set(option.value),
+  }))
+  return { id, title, hint, buttons }
+}
+
+export const onOff = (card) => choice({ ...card, options: [{ value: false, label: 'Off' }, { value: true, label: 'On' }] })
+
+// Minus, value, plus. range is [smallest, largest, step].
+export function stepper({ id, title, hint, value, set, range = limits[id], show = plain, less = 'Less', more = 'More' }) {
+  const [smallest, largest, step] = range
+  const go = (by) => () => set(Math.min(Math.max(Math.round((value + by) * 100) / 100, smallest), largest))
+  return {
+    id,
+    title,
+    hint,
+    value: show(value),
+    // At the end of the range they stay reachable, so that the focus does not jump.
+    buttons: [
+      { id: `${id} less`, sign: '−', name: `${title}: ${less}`, isAtEnd: value <= smallest, run: go(-step) },
+      { id: `${id} more`, sign: '+', name: `${title}: ${more}`, isAtEnd: value >= largest, run: go(step) },
+    ],
+  }
+}

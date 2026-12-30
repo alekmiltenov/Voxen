@@ -12,26 +12,29 @@ const STARTERS = ['I', 'I need', 'I want', 'I feel', 'Help', 'Can you', 'Yes', '
 const inTime = (promise) =>
   Promise.race([promise, new Promise((resolve) => setTimeout(resolve, PATIENCE_MS, []))]).catch(() => [])
 
-let nextWords = Promise.reject(new Error('prepareSuggestions() was not called'))
-nextWords.catch(() => {})
+let nextWords
+const loadNextWords = () =>
+  (nextWords ??= import('../../../phrases/common.txt?raw').then(({ default: text }) => createNextWords(text.trim().split(/\r?\n/))))
+
 let socket
 let lastId = 0
 const questions = new Map()
+const connect = () => (socket ??= listen('ws/suggest', (answer) => {
+  if (!answer) return questions.clear()
+  questions.get(answer.id)?.(answer.suggestions.map(({ word }) => word))
+  questions.delete(answer.id)
+}))
 
-// Once, right after the start: the first question should not have to wait, and the server may be away by then.
+// Right after the start, so that nobody waits for the first words, and because the server may be away later.
 export function prepareSuggestions() {
-  nextWords = import('../../../phrases/common.txt?raw').then(({ default: text }) => createNextWords(text.trim().split(/\r?\n/)))
-  socket = listen('ws/suggest', (answer) => {
-    if (!answer) return questions.clear()
-    questions.get(answer.id)?.(answer.suggestions.map(({ word }) => word))
-    questions.delete(answer.id)
-  })
+  loadNextWords()
+  connect()
 }
 
 const askServer = (question) => new Promise((resolve) => {
   const id = ++lastId
   questions.set(id, resolve)
-  if (!socket.send({ id, ...question })) resolve([])
+  if (!connect().send({ id, ...question })) resolve([])
 })
 
 async function starters(limit) {
@@ -44,7 +47,7 @@ export async function suggest(text, limit) {
   const { words, prefix } = split(text)
   const [smart, basic] = await Promise.all([
     inTime(askServer({ words, prefix, top_k: limit })),
-    nextWords.then((find) => find({ words, prefix, limit }, spoken.get())).catch(() => []),
+    loadNextWords().then((find) => find({ words, prefix, limit }, spoken.get())).catch(() => []),
   ])
   return { list: unique([...smart, ...basic]).slice(0, limit), isBasic: !smart.length }
 }
