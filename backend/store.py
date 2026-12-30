@@ -87,9 +87,6 @@ class Store:
                 self.vocab[word] = count
             else:
                 self.ngrams[ctx][word] = count
-        # Everything was readable. Writes once, so that a file that is read-only or in use is noticed
-        # now and not at the first word.
-        self.connection.execute("PRAGMA user_version = 1")
 
     def learn(self, words):
         if not words:
