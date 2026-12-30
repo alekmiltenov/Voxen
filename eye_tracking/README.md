@@ -60,8 +60,10 @@ recognizes 53% of them. After the two commands above, it recognized all of them 
 were left out). A real other eye is harder: the mirrored one has the same camera, light and sitting.
 
 **Down is the weakest direction.** All 33 mistakes come from one of its eight recordings, in which the eye is almost closed.
-The model does not know closed eyes, so a blink can look like any direction. Voxen waits until several pictures agree before
-it believes a direction.
+
+**It takes a closed eye for "down"** (95% of 259 older pictures), because it never learned what that is. A quick blink does not
+matter, since Voxen waits until several pictures agree. But a slow one, or resting the eyes, moves down. So do not choose
+"Down" for selecting.
 
 <details>
 <summary>How this was measured, and which mistakes it makes</summary>
