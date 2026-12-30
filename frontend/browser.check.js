@@ -8,6 +8,8 @@ import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
 const screens = ['', 'speak', 'phrases', 'food-and-drink', 'emergency', 'settings/control']
+// The alarm has no address, it covers the screen where somebody chose Emergency. What it says, and after how long:
+const alarms = { 'SMS in 5 s': 500, 'SMS was NOT sent': 7000 }
 const sizes = { laptop: [1366, 768], small: [1024, 600], tablet: [800, 1280], phone: [390, 844] }
 const SCAN_MS = 1200
 
@@ -19,24 +21,31 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   const context = await chrome.newContext({ viewport: { width, height } })
   // Never reaches a server that happens to run: nobody may get an SMS from a test.
   await context.route(/\/api\//, (route) => route.abort())
+  await context.routeWebSocket(/\/ws\//, () => {})
   await context.addInitScript((saved) => {
     localStorage.voxen ??= JSON.stringify(saved)
     window.said = []
     speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'en-US', localService: true }]
     speechSynthesis.speak = ({ text }) => text && window.said.push(text)
     window.SpeechSynthesisUtterance = function (text) { this.text = text }
+    window.AudioContext = class extends AudioContext { constructor() { super(); window.siren = this } }
     window.nameOf = (button) => (button.ariaLabel ?? button.innerText).replace(/\s+/g, ' ').trim()
     // The header of the home screen only repeats the Settings tile, for a helper with a mouse.
     window.buttons = () => [...document.querySelectorAll('button:enabled')]
-      .filter((button) => !button.closest(location.hash === '#/' ? '.header, [inert]' : '[inert]'))
+      .filter((button) => button.checkVisibility() && !button.closest(location.hash === '#/' ? '.header, [inert]' : '[inert]'))
     window.lit = () => buttons().flatMap((button, i) => (button.dataset.here ? i : []))
   }, settings)
   const page = await context.newPage()
   page.errors = []
   page.on('pageerror', (error) => page.errors.push(error.message))
   await page.clock.install()
-  await page.goto(server.resolvedUrls.local[0] + '#/' + screen)
+  await page.goto(server.resolvedUrls.local[0] + '#/' + (alarms[screen] ? '' : screen))
   await page.waitForSelector('[data-here]')
+  if (alarms[screen]) {
+    await page.evaluate(() => document.querySelector('[data-tone=danger]').click())
+    await page.clock.runFor(alarms[screen])
+    await page.getByText(screen).waitFor()
+  }
   return page
 }
 
@@ -62,7 +71,7 @@ async function choose(page, name) {
   await page.clock.runFor(500) // for the next words
 }
 
-for (const screen of screens) {
+for (const screen of [...screens, ...Object.keys(alarms)]) {
   describe(`/${screen}`, { concurrency: true }, () => {
     test('the arrow keys reach every button', async () => {
       const page = await open(screen)
@@ -92,7 +101,7 @@ for (const screen of screens) {
         const page = await open(screen, {}, size)
         assert.deepEqual(await page.evaluate(() => {
           const found = []
-          const places = [...document.querySelectorAll('button')].map((button) => ({ name: nameOf(button), button, box: button.getBoundingClientRect() }))
+          const places = [...document.querySelectorAll('button')].filter((button) => button.checkVisibility()).map((button) => ({ name: nameOf(button), button, box: button.getBoundingClientRect() }))
           for (const { name, button, box } of places) {
             if (box.height < 72 || box.width < 72) found.push(`${name} is small: ${Math.round(box.width)}x${Math.round(box.height)}`)
             if (box.left < 0 || box.right > innerWidth) found.push(`${name} is outside`)
@@ -123,13 +132,125 @@ test('a resting pointer does not select because the computer or the tab stood st
   assert.equal(await screen(), '#/speak')
 })
 
-test('nothing covers the result of an alert, also if the browser has no voice', async () => {
-  const page = await open('emergency')
-  await page.evaluate(() => (speechSynthesis.getVoices = () => []))
-  await page.getByRole('button', { name: 'Send the alert' }).click()
-  await page.clock.runFor(3000)
-  assert.equal(await page.locator('.large-text').count(), 0)
-  assert.match(await page.locator('main').innerText(), /This browser has no voice[^]*NOT certain that the alert was sent/)
+describe('the alarm', { concurrency: true }, () => {
+  const news = (page) => page.locator('.alarm-news').innerText()
+  const siren = (page) => page.evaluate(() => window.siren?.state)
+  const tile = (page, name) => page.getByRole('button', { name, exact: true })
+
+  // The server is there, and the test decides what it answers. Returns the requests for an SMS.
+  async function withServer(page, answer) {
+    const requests = []
+    await page.context().route(/\/api\/(health|emergency)/, (route) => {
+      if (route.request().url().endsWith('/health')) return route.fulfill({ json: {} })
+      requests.push(route)
+      return answer(route)
+    })
+    return requests
+  }
+
+  test('it calls out loud, asks for one SMS, and stays until somebody closes it', async () => {
+    const page = await open('speak')
+    const requests = await withServer(page, (route) => route.fulfill({ json: { message: 'SMS delivered' } }))
+    await page.locator('.header [data-tone=danger]').click()
+    await page.clock.runFor(3000)
+    assert.deepEqual([await siren(page), await page.evaluate(() => window.said), requests.length], ['running', ['Help! I need help!'], 0])
+    await page.clock.runFor(4000)
+    await page.getByText('SMS delivered').waitFor()
+    await page.clock.runFor(60000)
+    assert.equal(requests.length, 1)
+    assert.ok((await page.evaluate(() => window.said)).length > 8)
+
+    await tile(page, 'Close').click()
+    await page.getByRole('heading', { name: 'Speak' }).waitFor()
+    const said = await page.evaluate(() => window.said.length)
+    await page.clock.runFor(60000)
+    assert.deepEqual([await siren(page), await page.evaluate(() => window.said.length), requests.length], ['closed', said, 1])
+    assert.deepEqual(page.errors, [])
+  })
+
+  const ways = {
+    'a key that is held on': async (page, emergency) => {
+      await emergency.focus()
+      for (let i = 0; i < 9; i++) await page.keyboard.down('Enter')
+    },
+    'a double click': (page, emergency) => emergency.dblclick(),
+    'a pointer that rests and drifts': async (page, emergency) => {
+      const { x, y, width } = await emergency.boundingBox()
+      await page.mouse.move(x + width - 5, y + 40)
+      await page.mouse.move(x + width - 4, y + 40)
+      await page.clock.runFor(1600)
+      await page.mouse.move(x + width + 10, y + 40)
+    },
+  }
+  for (const [way, choose] of Object.entries(ways)) {
+    test(`${way} starts it and does not cancel it`, async () => {
+      const page = await open('', { rest: true })
+      const requests = await withServer(page, (route) => route.abort())
+      await choose(page, tile(page, 'Emergency'))
+      await page.clock.runFor(3000)
+      assert.match(await news(page), /SMS in/)
+
+      await tile(page, 'Cancel').click()
+      await tile(page, 'Emergency').waitFor()
+      await page.clock.runFor(60000)
+      assert.deepEqual([await siren(page), requests.length], ['closed', 0])
+    })
+  }
+
+  test('without a server it says that no SMS went out, and stays loud', async () => {
+    const page = await open('SMS was NOT sent')
+    assert.match(await news(page), /The Voxen server does not answer[^]*Call for help out loud, the siren keeps going/)
+    assert.equal(await siren(page), 'running')
+  })
+
+  test('if the answer gets lost it says that nobody knows', async () => {
+    const page = await open('')
+    await withServer(page, (route) => route.abort())
+    await tile(page, 'Emergency').click()
+    await page.clock.runFor(7000)
+    await page.getByText('Nobody knows whether the SMS went out').waitFor()
+  })
+
+  test('a reload starts nothing, and says only what is known', async () => {
+    const page = await open('SMS in 5 s')
+    const requests = await withServer(page, () => {}) // never answers
+    await page.reload()
+    await page.getByText('SMS was NOT sent').waitFor()
+    await page.clock.runFor(60000)
+    assert.deepEqual([await siren(page), requests.length], [undefined, 0])
+
+    await tile(page, 'Try again').click()
+    await page.getByText('Sending the SMS').waitFor()
+    await page.reload()
+    await page.getByText('Nobody knows whether the SMS went out').waitFor()
+    assert.equal(requests.length, 1)
+  })
+
+  test('the address alone only asks', async () => {
+    const page = await open('emergency')
+    await page.clock.runFor(60000)
+    assert.equal(await siren(page), undefined)
+    await tile(page, 'Yes, call for help').click()
+    await page.getByText('SMS in').waitFor()
+  })
+
+  test('it says why it is silent, and covers nothing with that', async () => {
+    const page = await open('')
+    await page.evaluate(() => {
+      speechSynthesis.getVoices = () => []
+      const Loud = AudioContext // before the first click or key it starts like this
+      window.AudioContext = class extends Loud { constructor() { super(); this.suspend() } }
+    })
+    await tile(page, 'Emergency').click()
+    await page.clock.runFor(1000)
+    await page.getByText('The browser stays silent until the first click or key').waitFor()
+    await page.mouse.click(5, 5)
+    await page.waitForFunction(() => window.siren.state === 'running')
+    await page.clock.runFor(8000)
+    await page.getByText('This browser has no voice').waitFor()
+    assert.match(await news(page), /SMS was NOT sent/)
+    assert.equal(await page.locator('.large-text').count(), 1)
+  })
 })
 
 test('a value that the server uses but could not save is shown, with the reason', async () => {

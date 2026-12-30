@@ -59,7 +59,14 @@ export function startInput(mode) {
 
 // styles.css draws both on the focused tile: the ring that says "you are here", and how far the selection is, 0 to 1.
 const showRing = (visible) => document.documentElement.toggleAttribute('data-ring', visible)
-const showProgress = (progress) => document.documentElement.style.setProperty('--progress', progress)
+let progress = 0
+function showProgress(now) {
+  progress = now
+  document.documentElement.style.setProperty('--progress', now)
+}
+
+// A direction is held, or the pointer rests, but not long enough yet.
+export const isSelecting = () => progress > 0
 
 function listenToSensor(mode) {
   const options = () => settings.get()[mode]

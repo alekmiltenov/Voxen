@@ -10,6 +10,7 @@
   --amber-fill: #ffd43b40; /* the same, and the text on it stays readable */
   --danger: #ff6b5e; /* only for emergencies */
   --danger-surface: #42130f;
+  --alarm: #a31208;
   --good: #63e6a5;
 
   --small: max(18px, 1.125rem);
@@ -263,11 +264,34 @@ button[aria-pressed='true'] {
   background: var(--background);
 }
 
-.large-text > p:first-child { font-size: var(--label); font-weight: 400; color: var(--secondary); }
+.large-text > p:not(.fit-text) { font-size: var(--label); font-weight: 400; color: var(--secondary); }
 
 .large-text .fit-text { flex: 1; height: auto; min-height: 0; text-align: center; }
 
 .large-text .rows { flex: none; }
+
+.alarm {
+  --message: 9rem;
+  --label: 2.5rem;
+
+  text-align: center;
+  background: var(--alarm);
+}
+
+.alarm-news {
+  display: grid;
+  gap: 0.5rem;
+  padding-bottom: 1rem;
+  font-size: max(18px, 2rem);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.alarm-news p:first-child { font-size: 4rem; line-height: 1.1; }
+
+.alarm .rows { grid-auto-rows: 9rem; }
+
+.alarm .rows:has(.row + .row) { grid-auto-rows: var(--target); } /* below each other, on a phone */
 
 /* Where to look while the middle is measured. */
 .look-here {

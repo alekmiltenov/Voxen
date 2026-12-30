@@ -10,6 +10,7 @@ export const needsClick = createStore(false)
 const VOICES_MS = 2000 // some browsers load their voices late
 const voiceOf = window.speechSynthesis
 let sentence // the one being spoken
+let waiting // the one that waits for the voices
 
 if (voiceOf) {
   const attempt = new SpeechSynthesisUtterance('')
@@ -51,11 +52,18 @@ function say(text, voices, onSilent) {
 // onSilent(why) is called if nobody can hear it. Usually the sentence is then shown large.
 export function speak(text, onSilent = (why) => unsaid.set({ text, why })) {
   const voices = findVoices()
+  waiting = null
   if (voices.length || !voiceOf) return say(text, voices, onSilent)
-  let waiting = true
-  const ready = () => waiting && ((waiting = false), say(text, findVoices(), onSilent))
+  const ready = () => waiting === ready && ((waiting = null), say(text, findVoices(), onSilent))
+  waiting = ready
   voiceOf.addEventListener('voiceschanged', ready, { once: true })
   setTimeout(ready, VOICES_MS)
+}
+
+// Stops the sentence, also one that still waits for the voices.
+export function hush() {
+  sentence = waiting = null
+  voiceOf?.cancel()
 }
 
 // For the spoken focus. It never interrupts a sentence.

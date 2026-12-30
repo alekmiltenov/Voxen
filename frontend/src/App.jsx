@@ -1,7 +1,9 @@
-import { useEffect } from 'react'
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Activity, useEffect } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { KeepMode } from './components/KeepMode.jsx'
 import { LargeText } from './components/LargeText.jsx'
+import { Alarm } from './emergency/Alarm.jsx'
+import { alarm } from './emergency/alarm.js'
 import { startInput } from './input/input.js'
 import { centering } from './input/webcam.js'
 import { Legacy, OldCompose, OldKeyboard } from './legacy/Legacy.jsx'
@@ -21,12 +23,14 @@ export default function App() {
   const { mode, previousMode } = useSettings()
   const toRead = useStore(unsaid)
   const isCentering = useStore(centering)
+  const isAlarm = !!useStore(alarm)
   useEffect(() => startInput(mode), [mode])
 
+  // During an alarm the screen below stands still, and afterwards it goes on where it was.
   return (
     <>
       <div inert={!!(toRead || previousMode)}>
-        <HashRouter>
+        <Activity mode={isAlarm ? 'hidden' : 'visible'}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/speak" element={<Speak />} />
@@ -40,11 +44,12 @@ export default function App() {
             <Route path="/settings/:section?" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </HashRouter>
+        </Activity>
       </div>
       {previousMode && <KeepMode />}
-      {toRead && <LargeText {...toRead} />}
+      {toRead && !isAlarm && <LargeText {...toRead} />}
       {isCentering && <p className="look-here">Look here</p>}
+      {isAlarm && <Alarm />}
     </>
   )
 }

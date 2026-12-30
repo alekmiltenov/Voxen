@@ -50,8 +50,16 @@ export function listenToSwitch(press) {
 export function watchPointer(showProgress, showRing, onUse) {
   const hasMoved = createMovement()
   let tile = null
-  let done = null // where it was selected last: the pointer has to leave this place first
+  let place = [0, 0] // of the pointer
+  let done = null // where it was selected last
   let frame
+
+  // The pointer has to leave this place first, and also the tile that has come up there since then.
+  function isStillThere([x, y], next) {
+    const { box, place } = done
+    if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return true
+    return !!next && next === document.elementFromPoint(...place)?.closest('button')
+  }
 
   function leave() {
     if (!tile) return
@@ -68,7 +76,7 @@ export function watchPointer(showProgress, showRing, onUse) {
     showProgress(progress)
     if (progress < 1) return (frame = requestAnimationFrame(() => rest(now, rested)))
     const target = tile
-    done = target.getBoundingClientRect()
+    done = { box: target.getBoundingClientRect(), place }
     leave()
     target.click()
   }
@@ -78,10 +86,11 @@ export function watchPointer(showProgress, showRing, onUse) {
       if (!hasMoved(event)) return
       onUse()
       if (!settings.get().rest || event.pointerType !== 'mouse') return
-      const { clientX: x, clientY: y } = event
-      if (done && x >= done.left && x <= done.right && y >= done.top && y <= done.bottom) return
-      done = null
+      const now = [event.clientX, event.clientY]
       const next = event.target.closest('button:not(:disabled)')
+      if (done && isStillThere(now, next)) return
+      done = null
+      place = now
       if (next === tile) return
       leave()
       if (!next) return

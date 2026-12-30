@@ -2,6 +2,7 @@ import { Bot, GlassWater, HeartPulse, Keyboard, MessageSquareText, Quote, Settin
 import { useNavigate } from 'react-router-dom'
 import { Screen } from '../components/Screen.jsx'
 import { Rows } from '../components/Tile.jsx'
+import { alarm } from '../emergency/alarm.js'
 import { inRows, useColumns, useScreen } from '../navigation/useScreen.js'
 
 const places = [
@@ -13,13 +14,13 @@ const places = [
   { id: '/ai-chat', label: 'AI chat', icon: Bot },
 ]
 const always = [
-  { id: '/emergency', label: 'Emergency', icon: TriangleAlert, tone: 'danger', wide: true },
+  { id: 'emergency', label: 'Emergency', icon: TriangleAlert, tone: 'danger', wide: true, run: alarm.start },
   { id: '/settings', label: 'Settings', icon: Settings },
 ]
 
 export default function Home() {
   const navigate = useNavigate()
-  const open = (place) => ({ ...place, run: () => navigate(place.id) })
+  const open = (place) => ({ run: () => navigate(place.id), ...place })
   const rows = [...inRows(places.map(open), useColumns(3, 2, 2)), always.map(open)]
   const nav = useScreen(rows, { isHome: true })
   return (
