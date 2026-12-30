@@ -170,7 +170,10 @@ def test_make_group_folds_rejects_direction_with_single_block():
         train.make_group_folds(labels, blocks)
 
 
-def test_preview_frames_decodes_binary_jpeg_and_ignores_text():
+def test_preview_frames_needs_no_proxy_and_ignores_text(monkeypatch):
+    for name in ("HTTP_PROXY", "http_proxy"):  # of a school or company
+        monkeypatch.setenv(name, "http://127.0.0.1:1")
+    monkeypatch.setattr(collect.time, "sleep", lambda seconds: pytest.fail("cannot connect"))
     sample = np.full((64, 64, 3), 120, dtype=np.uint8)
     ok, encoded = cv2.imencode(".jpg", sample)
     assert ok

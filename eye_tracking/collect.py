@@ -36,13 +36,19 @@ def preview_frames(url: str = PREVIEW_URL):
     """Yield decoded BGR frames from the backend's ESP32 preview WebSocket."""
     while True:
         try:
-            with connect(url, max_queue=2) as ws:
+            # Without the proxy of a school or company: it cannot reach this computer.
+            with connect(url, max_queue=2, proxy=None) as ws:
                 print(f"[preview] connected to {url}")
+                is_waiting = False
                 while True:
                     try:
                         message = ws.recv(timeout=1.0)
                     except TimeoutError:
+                        if not is_waiting:
+                            print("[preview] no picture yet. Is the headset switched on? Ctrl+C ends this.")
+                        is_waiting = True
                         continue
+                    is_waiting = False
                     if not isinstance(message, bytes) or not message:
                         continue
                     bgr = cv2.imdecode(np.frombuffer(message, np.uint8), cv2.IMREAD_COLOR)
