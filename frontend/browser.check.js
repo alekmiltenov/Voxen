@@ -48,7 +48,7 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
   await page.goto(server.resolvedUrls.local[0] + '#/' + (alarms[screen] ? '' : screen))
   await page.waitForSelector('[data-here]')
   // From now on time passes only when a test says so. Otherwise the result would depend on how busy the computer is.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10000)) // more than it can take to get there
   if (alarms[screen]) {
     await page.evaluate(() => document.querySelector('[data-tone=danger]').click())
     await page.clock.runFor(alarms[screen])
@@ -263,7 +263,7 @@ describe('the alarm', { concurrency: true }, () => {
   })
 })
 
-test('what appears by itself is not closed by a direction that was held before', async () => {
+test('what appears by itself is closed only by a direction that was begun after its first second', async () => {
   const page = await open('speak', { mode: 'head' })
   let tilt
   await page.context().routeWebSocket(/ws\/head/, (socket) => (tilt = (command) => socket.send(JSON.stringify({ command }))))
@@ -272,12 +272,24 @@ test('what appears by itself is not closed by a direction that was held before',
   await page.clock.runFor(20000) // finds the server
   await page.evaluate(() => (speechSynthesis.getVoices = () => []))
   for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
-  await page.clock.runFor(1500) // half a second later the sentence is shown, because no voice has come
-  for (let i = 0; i < 25; i++) {
-    tilt('RIGHT')
-    await page.clock.runFor(100)
+  const hold = async (direction, ms) => {
+    for (let passed = 0; passed < ms; passed += 50) {
+      tilt(direction)
+      await page.clock.runFor(50)
+    }
   }
-  assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /no voice[^]*I need/)
+  const large = page.locator('.large-text')
+  await hold('CENTER', 1500)
+  await hold('RIGHT', 3000) // half a second later the sentence is shown, because no voice has come
+  assert.match(await large.innerText({ timeout: 2000 }), /no voice[^]*I need/)
+  await hold('CENTER', 300)
+  await hold('RIGHT', 1500)
+  assert.equal(await large.count(), 0)
+
+  await page.getByRole('button', { name: 'Speak', exact: true }).click()
+  await hold('CENTER', 2900)
+  await hold('RIGHT', 2500)
+  assert.match(await large.innerText({ timeout: 2000 }), /no voice[^]*I need/)
 })
 
 test('what appears by itself is not closed by a key, a tap or a resting pointer that came a little late', async () => {
@@ -289,9 +301,15 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   const { x, y } = await close.boundingBox()
   await page.keyboard.press('Enter')
   await close.tap()
+  await page.keyboard.down('Escape')
   await page.mouse.move(x + 20, y + 20)
   await page.mouse.move(x + 21, y + 20)
+  await page.clock.runFor(900)
+  await page.mouse.down()
+  await page.clock.runFor(500)
+  await page.mouse.up()
   await page.clock.runFor(3000)
+  await page.keyboard.down('Escape') // still the same press
   assert.equal(await close.count(), 1)
   await page.keyboard.press('Enter')
   await close.waitFor({ state: 'detached', timeout: 2000 })

@@ -109,7 +109,7 @@ export function watchPointer(showProgress, showRing, onUse) {
       tile = next
       showRing(true)
       tile.focus()
-      rest(performance.now(), 0)
+      rest(performance.now(), 1) // more than 0, because it has begun
     },
     // Whoever clicks or touches does not need the ring.
     click: (event) => (tapped = isFinger && event.isTrusted),

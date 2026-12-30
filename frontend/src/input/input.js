@@ -85,8 +85,8 @@ function showProgress(now) {
   document.documentElement.style.setProperty('--progress', now)
 }
 
-// A direction is held, or the pointer rests, but not long enough yet.
-export const isSelecting = () => progress > 0
+// A direction is held, the pointer rests, or a finger is still down.
+export const isSelecting = () => progress > 0 || !!document.querySelector('button:active')
 
 // For what comes up by itself. Whatever was begun in the first second was meant for what was there before: a hand
 // shakes, or was a little late.
@@ -94,6 +94,7 @@ export const SETTLED_MS = 1000
 export function whenSettled(isBusy = isSelecting) {
   let timer = setTimeout(settle, SETTLED_MS)
   function settle() {
+    isNew = true // a direction that is not steady yet was begun too
     timer = isBusy() && setTimeout(settle, 100)
   }
   return () => !timer
@@ -159,11 +160,11 @@ function listenToKeys() {
     if (isField(event.target) && command !== 'BACK') return
     event.preventDefault()
     showRing(true)
+    if (event.repeat && (command === 'SELECT' || command === 'BACK')) return // holding the key down counts once
     if (command !== 'SELECT') {
       if (command !== 'BACK' && settings.get().mode === 'touch') works.set(true) // the arrow keys belong to it
       send(command)
-    } else if (event.repeat) return // holding the key down selects only once
-    else if (scanning) press()
+    } else if (scanning) press()
     else send('SELECT')
   }
   // Otherwise the space bar would click the focused button a second time.
