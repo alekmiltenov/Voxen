@@ -128,11 +128,13 @@ export default function Actions() {
     if (id === 1) { navigate("/food-and-water"); return; }
     if (id === 3) { navigate("/ai-chat"); return; }
     if (id === 4) { navigate("/pain"); return; }
+    setStatus({ msg: "Sending the alert…", ok: true });
     try {
       const res = await apiPost("/actions/execute", { action: id });
       setStatus({ msg: res.message ?? "Done", ok: true });
     } catch (e) {
-      setStatus({ msg: e.message, ok: false });
+      setStatus({ msg: `Alert NOT sent: ${e.message}`, ok: false });
+      return; // stays on the screen
     }
     setTimeout(() => setStatus(null), 3000);
   };

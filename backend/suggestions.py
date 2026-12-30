@@ -55,11 +55,6 @@ def get_next_word_candidates(db, current_text: str, top_k: int = 10) -> list[tup
     return candidates
 
 
-def filter_by_vocab(candidates: list[tuple[str, float]], db: set) -> list[tuple[str, float]]:
-    """Keep only words present in the user's personal vocabulary."""
-    return [(w, s) for w, s in candidates if w.strip().lower() in db]
-
-
 if __name__ == "__main__":
     tests = [
         "I need help with",

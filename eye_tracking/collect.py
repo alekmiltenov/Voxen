@@ -11,7 +11,7 @@ Controls:
   q  quit
 
 Run:
-    python collect.py
+    python -m eye_tracking.collect
 
 Sources:
     esp32 (default):    ESP32-S3 WebSocket stream at ws://localhost:8000/ws/esp32/camera

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -15,6 +17,7 @@ LABELS = {
 }
 
 IMG_H = IMG_W = 64
+MODEL_PATH = Path(__file__).with_name("model.pt")
 
 
 def preprocess_eye_frame(frame: np.ndarray) -> np.ndarray:
@@ -78,6 +81,22 @@ class EyeTrackCNN(nn.Module):
         x = self.drop(F.relu(self.fc1(x)))               # (B, 256)
         x = self.fc2(x)                                  # (B, 5)
         return F.softmax(x, dim=1)
+
+
+def load_model(path=MODEL_PATH) -> EyeTrackCNN:
+    model = EyeTrackCNN()
+    model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+    return model.eval()
+
+
+def predict(model: EyeTrackCNN, frame: np.ndarray) -> tuple[int, float]:
+    """Return the gaze label (1 to 5, see LABELS) and its probability for one camera picture."""
+    gray = preprocess_eye_frame(frame)
+    batch = torch.from_numpy(gray).float().div(255).view(1, 1, IMG_H, IMG_W)
+    with torch.inference_mode():
+        probs = model(batch)[0]
+    best = int(probs.argmax())
+    return best + 1, float(probs[best])
 
 
 if __name__ == "__main__":

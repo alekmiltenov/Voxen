@@ -13,8 +13,7 @@ def alert(monkeypatch, phone, sms_result):
 
 def test_a_failed_sms_is_never_reported_as_sent(monkeypatch):
     result, _ = alert(monkeypatch, "+15550100", {"success": False, "message": "SMS not sent", "error": "no credit"})
-    assert not result["success"]
-    assert "NOT sent" in result["message"] and "no credit" in result["message"]
+    assert result == {"success": False, "message": "no credit"}
 
 
 def test_without_a_configured_number_nothing_is_sent(monkeypatch):

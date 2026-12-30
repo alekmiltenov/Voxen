@@ -75,11 +75,13 @@ export default function Pain() {
     speak(item.speech);
 
     if (item.id === "emergency") {
+      setStatus({ ok: true, msg: "Sending the alert…" });
       try {
         const res = await apiPost("/actions/execute", { action: 2 });
         setStatus({ ok: true, msg: res.message ?? "Emergency alert sent" });
       } catch (e) {
-        setStatus({ ok: false, msg: e.message ?? "Emergency alert failed" });
+        setStatus({ ok: false, msg: `Alert NOT sent: ${e.message}` });
+        return; // stays on the screen
       }
     } else {
       setStatus({ ok: true, msg: item.type === "body" ? `${item.label} selected` : `${item.label} requested` });

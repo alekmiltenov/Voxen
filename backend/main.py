@@ -436,7 +436,7 @@ def _cnn_esp32_inference_loop():
 
         model_path = os.path.join(_ROOT, "eye_tracking", "model.pt")
         if not os.path.exists(model_path):
-            print("[CNN][ESP32] model.pt not found — run train.py first")
+            print("[CNN][ESP32] model.pt not found, run python -m eye_tracking.train first")
             return
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -868,13 +868,13 @@ async def esp32_camera_ws(websocket: WebSocket):
             rx_ms = int(time.time() * 1000)
             accepted = _esp32_frames.try_submit(data, pending_meta, rx_ms)
             pending_meta = {}
+            _latest_frame = data
 
             with _esp32_state_lock:
                 _esp32_camera_state["last_rx_ms"] = rx_ms
                 if accepted:
                     _esp32_camera_state["last_accept_ms"] = rx_ms
                     _esp32_camera_state["accepted"] += 1
-                    _latest_frame = data
                 else:
                     _esp32_camera_state["last_drop_ms"] = rx_ms
                     _esp32_camera_state["dropped"] += 1

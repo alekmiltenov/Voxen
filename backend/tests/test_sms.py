@@ -1,0 +1,62 @@
+from types import SimpleNamespace
+
+import pytest
+
+from backend import sms
+
+
+@pytest.fixture
+def twilio(monkeypatch):
+    """Replaces Twilio with one that goes through the given states, one per question."""
+    for name in ("ACCOUNT_SID", "AUTH_TOKEN", "MESSAGING_SERVICE_SID"):
+        monkeypatch.setenv(name, "test")
+    monkeypatch.setattr(sms.time, "sleep", lambda seconds: None)
+
+    def play(*states):
+        states = list(states)
+
+        def answer(**_):
+            state = states.pop(0) if len(states) > 1 else states[0]
+            if isinstance(state, Exception):
+                raise state
+            status, code = state if isinstance(state, tuple) else (state, None)
+            return SimpleNamespace(sid="SM1", status=status, error_code=code, error_message="unreachable phone")
+
+        class Messages:
+            create = staticmethod(answer)
+
+            def __call__(self, sid):
+                return SimpleNamespace(fetch=answer)
+
+        monkeypatch.setattr(sms, "Client", lambda *a, **k: SimpleNamespace(messages=Messages()))
+        return sms.send_sms("+15550100", "help")
+
+    return play
+
+
+def test_a_message_that_fails_after_it_was_accepted_is_a_failure(twilio):
+    result = twilio("queued", "sent", ("undelivered", 30003))
+    assert not result["success"] and result["error"] == "unreachable phone"
+
+
+def test_delivered_is_only_said_when_twilio_says_so(twilio):
+    assert twilio("queued", "sent", "delivered") == {"success": True, "message": "SMS delivered"}
+    assert "not confirmed" in twilio("queued")["message"]
+
+
+def test_losing_the_connection_after_sending_does_not_mean_not_sent(twilio):
+    result = twilio("queued", ConnectionError("gone"))
+    assert result["success"] and "not confirmed" in result["message"]
+
+
+def test_a_refused_message_gives_the_reason_without_account_details(twilio):
+    refused = RuntimeError("POST /Accounts/AC-secret/Messages")
+    refused.msg, refused.code = "The number is not valid", 21211
+    result = twilio(refused)
+    assert not result["success"] and result["error"] == "The number is not valid"
+
+
+def test_without_twilio_nothing_is_sent(monkeypatch):
+    monkeypatch.delenv("AUTH_TOKEN", raising=False)
+    result = sms.send_sms("+15550100", "help")
+    assert not result["success"] and "not set up" in result["error"]

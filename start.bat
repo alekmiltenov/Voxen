@@ -48,11 +48,15 @@ if not exist "%ROOT%frontend\node_modules" (
 
 echo [Voxen] Checking backend dependencies...
 pushd "%ROOT%"
-call !PY_CMD! -c "import fastapi, uvicorn, cv2, torch, transformers" >nul 2>nul
+call !PY_CMD! -c "import fastapi, uvicorn, dotenv, pymongo, cv2, torch, transformers, groq, twilio" >nul 2>nul
 if errorlevel 1 (
 	echo [Voxen] Installing backend dependencies...
-	call !PY_CMD! -m pip install --upgrade pip
 	call !PY_CMD! -m pip install -r requirements.txt
+	if errorlevel 1 (
+		popd
+		echo [Voxen] ERROR: installing the backend dependencies failed.
+		exit /b 1
+	)
 )
 
 echo [Voxen] Starting backend on http://localhost:8000 ...
