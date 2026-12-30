@@ -34,8 +34,8 @@ function utter(text, voices) {
   return utterance
 }
 
-function say(text, voices) {
-  if (!voices.length) return unsaid.set({ text, why: 'This browser has no voice' })
+function say(text, voices, onSilent) {
+  if (!voices.length) return onSilent('This browser has no voice')
   const utterance = (sentence = utter(text, voices))
   const end = () => utterance === sentence && (sentence = null)
   utterance.onend = end
@@ -43,16 +43,17 @@ function say(text, voices) {
     end()
     if (error === 'canceled' || error === 'interrupted') return
     const local = voices.filter((voice) => voice.localService)
-    if (local.length && !utterance.voice.localService) return say(text, local)
-    unsaid.set({ text, why: error === 'not-allowed' ? 'The browser stays silent until the first click or key' : 'The voice did not work' })
+    if (local.length && !utterance.voice.localService) return say(text, local, onSilent)
+    onSilent(error === 'not-allowed' ? 'The browser stays silent until the first click or key' : 'The voice did not work')
   }
 }
 
-export function speak(text) {
+// onSilent(why) is called if nobody can hear it. Usually the sentence is then shown large.
+export function speak(text, onSilent = (why) => unsaid.set({ text, why })) {
   const voices = findVoices()
-  if (voices.length || !voiceOf) return say(text, voices)
+  if (voices.length || !voiceOf) return say(text, voices, onSilent)
   let waiting = true
-  const ready = () => waiting && ((waiting = false), say(text, findVoices()))
+  const ready = () => waiting && ((waiting = false), say(text, findVoices(), onSilent))
   voiceOf.addEventListener('voiceschanged', ready, { once: true })
   setTimeout(ready, VOICES_MS)
 }

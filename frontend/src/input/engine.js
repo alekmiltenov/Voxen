@@ -10,7 +10,7 @@
 
 // Nobody knows what happened between two samples, so a longer pause counts only this much. Otherwise a direction from
 // before the computer stood still for a second would look as if it had been held all the time, and select something.
-const LONGEST_GAP_MS = 250
+export const LONGEST_GAP_MS = 250
 
 export function createEngine(options) {
   let clock = 0 // the time that counts
