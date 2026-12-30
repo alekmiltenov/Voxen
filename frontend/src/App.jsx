@@ -3,7 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { KeepMode } from './components/KeepMode.jsx'
 import { LargeText } from './components/LargeText.jsx'
 import { startInput } from './input/input.js'
-import { centering } from './input/webcam.js'
+import { centering, guide } from './input/webcam.js'
 import { Legacy } from './legacy/Legacy.jsx'
 import AIChat from './pages/AIChat.jsx'
 import Emergency from './pages/Emergency.jsx'
@@ -12,6 +12,7 @@ import Home from './pages/Home.jsx'
 import Keyboard from './pages/Keyboard.jsx'
 import Pain from './pages/Pain.jsx'
 import Phrases from './pages/Phrases.jsx'
+import { Guide } from './pages/settings/Guide.jsx'
 import Settings from './pages/settings/Settings.jsx'
 import Speak from './pages/Speak.jsx'
 import { useSettings } from './settings.js'
@@ -21,12 +22,13 @@ import { unsaid } from './talk/speak.js'
 export default function App() {
   const { mode, previousMode } = useSettings()
   const toRead = useStore(unsaid)
+  const training = useStore(guide)
   const isCentering = useStore(centering)
   useEffect(() => startInput(mode), [mode])
 
   return (
     <>
-      <div inert={!!(toRead || previousMode)}>
+      <div inert={!!(toRead || training || previousMode)}>
         <HashRouter>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -42,9 +44,9 @@ export default function App() {
           </Routes>
         </HashRouter>
       </div>
-      {previousMode && <KeepMode />}
+      {training ? <Guide start={training} /> : previousMode && <KeepMode />}
       {toRead && <LargeText {...toRead} />}
-      {isCentering && <p className="look-here">Look here</p>}
+      {!training && isCentering && <p className="look-here">Look here</p>}
     </>
   )
 }

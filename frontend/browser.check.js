@@ -7,11 +7,14 @@ import { after, describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
-const screens = ['', 'speak', 'keyboard', 'phrases', 'food-and-drink', 'emergency', 'settings/control', 'settings/phrases', 'settings/voice', 'settings/status']
+const screens = [
+  '', 'speak', 'keyboard', 'phrases', 'food-and-drink', 'emergency',
+  'settings/control', 'settings/calibration', 'settings/phrases', 'settings/voice', 'settings/status',
+]
 const sizes = { laptop: [1366, 768], small: [1024, 600], tablet: [800, 1280], phone: [390, 844] }
 const SCAN_MS = 1200
 
-const server = await preview({ preview: { port: 0 } })
+const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
 const chrome = await chromium.launch({ channel: 'chrome' })
 after(() => Promise.all([chrome.close(), server.close()]))
 
@@ -31,6 +34,9 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
       .filter((button) => !button.closest(location.hash === '#/' ? '.header, [inert]' : '[inert]'))
     window.lit = () => buttons().flatMap((button, i) => (button.dataset.here ? i : []))
   }, settings)
+  await context.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('', 'NotAllowedError') }
+  })
   const page = await context.newPage()
   page.errors = []
   page.on('pageerror', (error) => page.errors.push(error.message))
@@ -277,5 +283,22 @@ test('voice settings load late voices and status reflects /api/health honestly',
   assert.match(text, /forgotten when Voxen closes/i)
   assert.match(text, /Head sensor[\s\S]*Connected/i)
   assert.match(text, /AI chat[\s\S]*Configured/i)
+  assert.deepEqual(page.errors, [])
+})
+
+test('denied webcam access cannot trap someone in calibration or confirm blink by keyboard', async () => {
+  const page = await open('settings/calibration', { mode: 'webcam' })
+  await page.getByText('Allow camera access', { exact: false }).waitFor()
+  await page.getByText('Centre again').click()
+  assert.equal(await page.locator('.look-here').count(), 0)
+  await page.getByText('Start calibration').click()
+  await page.clock.runFor(16000)
+  assert.equal(await page.locator('.guide').count(), 0)
+  await page.getByText('Control', { exact: true }).click()
+  await page.getByRole('button', { name: 'Input: Blink with the webcam' }).click()
+  await page.clock.runFor(5000)
+  assert.equal(await page.getByText('Yes, keep it').count(), 0)
+  await page.clock.runFor(41000)
+  assert.equal(await page.getAttribute('.header [data-direct]', 'aria-label'), 'Settings. Input: Eyes')
   assert.deepEqual(page.errors, [])
 })
