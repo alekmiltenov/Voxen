@@ -25,7 +25,12 @@ def twilio(monkeypatch):
             if isinstance(state, Exception):
                 raise state
             status, code = state if isinstance(state, tuple) else (state, None)
-            return SimpleNamespace(sid="SM1", status=status, error_code=code, error_message="unreachable phone")
+            return SimpleNamespace(
+                sid="SM1",
+                status=status,
+                error_code=code,
+                error_message="unreachable phone",
+            )
 
         class Messages:
             create = staticmethod(answer)
@@ -48,7 +53,10 @@ def test_a_message_that_fails_after_it_was_accepted_is_a_failure(twilio):
 
 
 def test_delivered_is_only_said_when_twilio_says_so(twilio):
-    assert twilio("queued", "sent", "delivered") == {"success": True, "message": "SMS delivered"}
+    assert twilio("queued", "sent", "delivered") == {
+        "success": True,
+        "message": "SMS delivered",
+    }
     assert "not confirmed" in twilio("queued")["message"]
 
 
