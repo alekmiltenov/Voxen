@@ -111,14 +111,12 @@ def test_a_file_that_cannot_be_used_does_not_stop_voxen(store, monkeypatch, tmp_
     damaged = tmp_path / "damaged.db"
     damaged.write_text("not a database, but maybe someone can repair it")
     store.learn(["Hello"])
-    good = tmp_path / "words.db"  # made by the store above
     strange = tmp_path / "strange.db"
-    strange.write_bytes(good.read_bytes())
+    strange.write_bytes((tmp_path / "words.db").read_bytes())
     with sqlite3.connect(strange) as db:
         db.execute("UPDATE counts SET last_used = NULL")
     db.close()
-    before = {path: path.read_bytes() for path in (damaged, strange, good)}
-    os.chmod(good, 0o400)
+    before = {path: path.read_bytes() for path in (damaged, strange)}
     for path in (*before, tmp_path):
         monkeypatch.setenv("VOXEN_DB", str(path))
         words = Store()
@@ -126,8 +124,25 @@ def test_a_file_that_cannot_be_used_does_not_stop_voxen(store, monkeypatch, tmp_
         words.learn(["I", "need"])
         assert words.ngrams["i"]["need"] == 1
         words.connection.close()
-    os.chmod(good, 0o600)
     assert all(path.read_bytes() == content for path, content in before.items())
+
+
+def test_words_are_still_offered_when_new_ones_cannot_be_saved(store, tmp_path):
+    store.learn(["Hello", "Maria"])
+    file = tmp_path / "words.db"
+    os.chmod(file, 0o400)
+    words = Store()
+    assert words.ngrams["hello"]["Maria"] == 1
+    # The app must hear about it, because it then sends the sentence again later.
+    with pytest.raises(sqlite3.OperationalError):
+        words.learn(["Hello", "Maria"])
+    assert words.ngrams["hello"]["Maria"] == 1
+    words.connection.close()
+    os.chmod(file, 0o600)
+    words = Store()
+    words.learn(["Hello", "Maria"])
+    assert words.ngrams["hello"]["Maria"] == 2
+    words.connection.close()
 
 
 def test_mongo(store, monkeypatch, caplog):
