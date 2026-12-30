@@ -111,18 +111,22 @@ def test_a_file_that_cannot_be_used_does_not_stop_voxen(store, monkeypatch, tmp_
     damaged = tmp_path / "damaged.db"
     damaged.write_text("not a database, but maybe someone can repair it")
     store.learn(["Hello"])
-    strange = tmp_path / "strange.db"
-    strange.write_bytes((tmp_path / "words.db").read_bytes())
-    with sqlite3.connect(strange) as db:
-        db.execute("UPDATE counts SET last_used = NULL")
-    db.close()
-    before = {path: path.read_bytes() for path in (damaged, strange)}
+    files = [damaged]
+    for column in ("last_used", "count", "word"):
+        files.append(tmp_path / f"no_{column}.db")
+        files[-1].write_bytes((tmp_path / "words.db").read_bytes())
+        with sqlite3.connect(files[-1]) as db:
+            db.execute(f"UPDATE counts SET {column} = NULL")
+        db.close()
+    before = {path: path.read_bytes() for path in files}
     for path in (*before, tmp_path):
         monkeypatch.setenv("VOXEN_DB", str(path))
         words = Store()
         assert words.kind == "memory" and not words.vocab
         words.learn(["I", "need"])
         assert words.ngrams["i"]["need"] == 1
+        if path.is_file():  # nothing holds it, so somebody can repair it
+            path.rename(tmp_path / "free.db").rename(path)
         words.connection.close()
     assert all(path.read_bytes() == content for path, content in before.items())
 

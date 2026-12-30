@@ -68,6 +68,8 @@ class Store:
                 "Could not use %s. New words are forgotten when Voxen closes.", path
             )
             self.kind = "memory"
+            if hasattr(self, "connection"):
+                self.connection.close()  # so that somebody can repair the file
             self.open(":memory:")
 
     def open(self, path):
@@ -81,6 +83,8 @@ class Store:
         for kind, ctx, word, count, last in self.connection.execute(
             "SELECT * FROM counts"
         ):
+            if type(word) is not str or type(count) is not int:
+                raise ValueError("The word file is damaged.")
             if kind == "starter_words":
                 self.starters[word] = count, datetime.fromtimestamp(last, UTC)
             elif kind == "vocabulary":

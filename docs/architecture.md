@@ -53,7 +53,7 @@ Errors always use a 4xx or 5xx status and `{"detail": "a sentence a person can r
 | `GET /api/health` | | `{"store": "sqlite" \| "mongodb" \| "memory" (nothing is kept), "suggestions": "loading" \| "ready" \| "off", "gaze": "loading" \| "ready" \| "off", "camera": bool, "head": bool, "sms": bool, "chat": bool}` |
 | `GET /api/vocab/starters?limit=12` | | `{"starters": [{"word": "help", "count": 3}]}` |
 | `POST /api/vocab/sentence` | `{"words": ["I", "need", "water"]}` | `{"stored": 3}` |
-| `POST /api/emergency` | none | `{"message": "SMS delivered"}`. An alert that did not go out is always an error |
+| `POST /api/emergency` | none | `{"message": "SMS delivered"}`. An alert that did not go out is always an error. 504 means that Twilio's answer was lost: nobody knows whether the SMS went out |
 | `POST /api/chat` | `{"messages": [{"role": "user" \| "assistant", "text": "Hi"}]}` | `{"reply": "Hello!", "suggestions": ["How are you?"]}` |
 | `GET`, `POST /api/head/settings` | `{"alpha": 0.5, "threshold": 0.35, "deadzone": 0.2}`: smoothing (1 is none), the tilt in g that starts a direction, and the tilt below which it ends | the same object |
 | `POST /api/head/recenter` | none | `{"x": 0.02, "y": -0.1}`, the new neutral position |
