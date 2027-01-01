@@ -1,147 +1,68 @@
-"""
-Training data collector.
+"""Collect eye-tracking training frames from the local preview stream.
 
 Controls:
   1  LEFT
   2  RIGHT
   3  UP
   4  DOWN
-    5  CENTER  (neutral gaze)
+  5  CENTER
   d  undo last saved sample
   q  quit
 
 Run:
     python -m eye_tracking.collect
-
-Sources:
-    esp32 (default):    ESP32-S3 WebSocket stream at ws://localhost:8000/ws/esp32/camera
-    backend (fallback): FastAPI MJPEG stream at http://localhost:8000/camera/stream
-    pi (legacy):        Raspberry Pi TCP stream_client
 """
 
-import argparse
-import os
 import sqlite3
 import time
-import threading
-import queue
+from pathlib import Path
+
 import cv2
 import numpy as np
-try:
-    import websocket
-except ImportError:
-    websocket = None
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
+
 from eye_tracking.model import LABELS, preprocess_eye_frame
 
-DB     = os.path.join(os.path.dirname(__file__), "training_data.db")
-TARGET = 80   # samples per class before label turns green
-JPEG_QUALITY = 70  # JPEG compression quality (0-100)
-BATCH_COMMIT_INTERVAL = 1.0  # seconds
-BATCH_COMMIT_SIZE = 20  # inserts per batch
-ESP32_WS_URL = "ws://localhost:8000/ws/esp32/preview"  # ESP32 preview endpoint
-BACKEND_MJPEG_URL = "http://localhost:8000/camera/stream"  # FastAPI MJPEG fallback
+REPO_ROOT = Path(__file__).resolve().parent.parent
+USER_DB = REPO_ROOT / "data" / "gaze.db"
+PREVIEW_URL = "ws://127.0.0.1:8000/ws/esp32/preview"
+TARGET = 80
+BATCH_COMMIT_INTERVAL = 1.0
+BATCH_COMMIT_SIZE = 20
 
 
-# ── frame sources ─────────────────────────────────────────────────────────────
-def frames_from_esp32(ws_url: str = ESP32_WS_URL):
-    """Yield frames from ESP32 via WebSocket with latest-frame-only pattern.
-    
-    - Receives JPEG binary data from WebSocket
-    - Decodes with cv2.imdecode (no CPU-heavy OpenCV buffering)
-    - Drops old frames if processing lags (low-latency priority)
-    """
-    if websocket is None:
-        raise ImportError("websocket-client required for ESP32 source. Install: pip install websocket-client")
-    
-    frame_queue = queue.Queue(maxsize=1)  # Keep only the latest frame
-    
-    def ws_receiver():
-        """Background thread: receive JPEG frames from ESP32 WebSocket."""
-        while True:
-            try:
-                def on_message(ws, message):
-                    """Handle incoming JPEG frame (latest-frame-only).
-                    
-                    Only enqueue binary frames (ignore text messages).
-                    """
-                    # Only process binary frames
-                    if isinstance(message, bytes) and len(message) > 0:
-                        try:
-                            frame_queue.put_nowait(message)
-                        except queue.Full:
-                            # Drop oldest frame, insert new one (latest-frame-only)
-                            try:
-                                frame_queue.get_nowait()
-                            except queue.Empty:
-                                pass
-                            frame_queue.put_nowait(message)
-                
-                ws = websocket.WebSocketApp(
-                    ws_url,
-                    on_message=on_message,
-                    on_error=lambda ws, err: print(f"[collect] WebSocket error: {err}"),
-                    on_close=lambda ws, c, m: print("[collect] ESP32 WebSocket closed (retry in 2s)")
-                )
-                print(f"[collect] connected to ESP32: {ws_url}")
-                ws.run_forever()
-            except Exception as e:
-                print(f"[collect] cannot connect to ESP32: {ws_url} (retry in 2s)")
-                print(f"  Error: {e}")
-            time.sleep(2)
-    
-    # Start background receiver thread (daemon: exits with main)
-    receiver_thread = threading.Thread(target=ws_receiver, daemon=True)
-    receiver_thread.start()
-    
-    # Main frame generator loop
+def preview_frames(url: str = PREVIEW_URL):
+    """Yield decoded BGR frames from the backend's ESP32 preview WebSocket."""
     while True:
         try:
-            jpeg_bytes = frame_queue.get(timeout=1.0)
-            # Decode JPEG to BGR (safety: ensure buffer is valid)
-            if isinstance(jpeg_bytes, bytes) and len(jpeg_bytes) > 0:
-                frame_array = np.frombuffer(jpeg_bytes, dtype=np.uint8)
-                bgr = cv2.imdecode(frame_array, cv2.IMREAD_COLOR)
-                if bgr is not None and bgr.size > 0:
-                    yield bgr
-        except queue.Empty:
-            continue
-
-
-def frames_from_backend(url: str = BACKEND_MJPEG_URL):
-    """Yield frames from FastAPI MJPEG endpoint with auto-reconnect."""
-    while True:
-        cap = cv2.VideoCapture(url)
-        if not cap.isOpened():
-            print(f"[collect] cannot open backend stream: {url} (retry in 2s)")
-            time.sleep(2)
-            continue
-
-        print(f"[collect] connected to backend stream: {url}")
-        try:
-            while True:
-                ok, frame = cap.read()
-                if not ok or frame is None:
-                    print("[collect] backend stream lost (retry in 2s)")
-                    break
-                yield frame
-        finally:
-            cap.release()
+            # Without the proxy of a school or company: it cannot reach this computer.
+            with connect(url, max_queue=2, proxy=None) as ws:
+                print(f"[preview] connected to {url}")
+                is_waiting = False
+                while True:
+                    try:
+                        message = ws.recv(timeout=1.0)
+                    except TimeoutError:
+                        if not is_waiting:
+                            print("[preview] no picture yet. Is the headset switched on? Ctrl+C ends this.")
+                        is_waiting = True
+                        continue
+                    is_waiting = False
+                    if not isinstance(message, bytes) or not message:
+                        continue
+                    bgr = cv2.imdecode(np.frombuffer(message, np.uint8), cv2.IMREAD_COLOR)
+                    if bgr is not None and bgr.size > 0:
+                        yield bgr
+        except (OSError, WebSocketException) as exc:
+            print(f"[preview] cannot connect to {url}: {exc} (retry in 2s)")
             time.sleep(2)
 
 
-def get_frames(source: str):
-    if source == "esp32":
-        return frames_from_esp32()
-    elif source == "pi":
-        from eye_tracking.stream_client import frames as pi_frames
-        return pi_frames()
-    else:  # backend (default fallback)
-        return frames_from_backend()
-
-
-# ── DB ────────────────────────────────────────────────────────────────────────
-def init_db():
-    conn = sqlite3.connect(DB)
+def init_db(db_path: Path = USER_DB) -> sqlite3.Connection:
+    db_path = Path(db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS frames (
             id    INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -154,117 +75,102 @@ def init_db():
     return conn
 
 
-def save_frame(conn, label: int, gray_64):
-    """Queue frame for saving (batch commit handled in main)."""
-    _, jpg = cv2.imencode(".jpg", gray_64, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-    conn.execute("INSERT INTO frames (label, image) VALUES (?, ?)",
-                 (label, jpg.tobytes()))
+def save_frame(conn: sqlite3.Connection, label: int, gray_64: np.ndarray) -> None:
+    """Encode a prepared 64x64 grayscale eye image losslessly as PNG and insert it."""
+    ok, png = cv2.imencode(".png", gray_64)
+    if not ok:
+        raise RuntimeError("Failed to encode eye frame as PNG")
+    conn.execute("INSERT INTO frames (label, image) VALUES (?, ?)", (label, png.tobytes()))
 
 
-def delete_last(conn):
-    """Delete last frame and commit immediately."""
-    conn.execute("DELETE FROM frames WHERE id = (SELECT MAX(id) FROM frames)")
+def delete_last(conn: sqlite3.Connection, since_id: int = 0) -> bool:
+    cur = conn.execute(
+        "DELETE FROM frames WHERE id = (SELECT MAX(id) FROM frames WHERE id > ?)",
+        (since_id,),
+    )
     conn.commit()
+    return cur.rowcount > 0
 
 
-def get_counts(conn) -> dict:
+def get_counts(conn: sqlite3.Connection, since_id: int = 0) -> dict[int, int]:
     rows = conn.execute(
-        "SELECT label, COUNT(*) FROM frames GROUP BY label"
+        "SELECT label, COUNT(*) FROM frames WHERE id > ? GROUP BY label",
+        (since_id,),
     ).fetchall()
-    return {r[0]: r[1] for r in rows}
+    return {int(label): int(count) for label, count in rows}
 
 
-# ── overlay ───────────────────────────────────────────────────────────────────
-def draw(bgr, cnt, banner, banner_ts):
-    h, w  = bgr.shape[:2]
-    out   = bgr.copy()
+def enlarge(bgr: np.ndarray) -> np.ndarray:
+    """The camera's picture is only 176 pixels wide, too small for the text on it."""
+    scale = max(1, round(640 / bgr.shape[1]))
+    return cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
 
-    # label buttons — bottom
+
+def write(picture: np.ndarray, text: str, place: tuple[int, int], size: float, color: tuple[int, int, int]) -> None:
+    """With a dark edge, because the picture can be as bright as the text."""
+    cv2.putText(picture, text, place, cv2.FONT_HERSHEY_SIMPLEX, size, (0, 0, 0), 5)
+    cv2.putText(picture, text, place, cv2.FONT_HERSHEY_SIMPLEX, size, color, 2)
+
+
+def draw(bgr: np.ndarray, cnt: dict[int, int], banner: str, banner_ts: float) -> np.ndarray:
+    out = enlarge(bgr)
+    h, w = out.shape[:2]
+    step = max(1, (w - 16) // len(LABELS))
+
     for label, name in LABELS.items():
-        c     = cnt.get(label, 0)
-        color = (0, 210, 80) if c >= TARGET else (200, 200, 200)
-        x     = 12 + (label - 1) * 130
-        cv2.putText(out, f"[{label}] {name}: {c}",
-                    (x, h - 14), cv2.FONT_HERSHEY_SIMPLEX, 0.48, color, 1)
+        c = cnt.get(label, 0)
+        color = (0, 210, 80) if c >= TARGET else (255, 255, 255)
+        write(out, f"{label} {name.title()} {c}", (12 + (label - 1) * step, h - 16), 0.55, color)
 
-    # banner
     if banner and (time.time() - banner_ts) < 1.5:
-        cv2.putText(out, banner, (12, 36),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 210, 80), 2)
+        write(out, banner, (12, 40), 1, (0, 210, 80))
 
-    cv2.putText(out, "1-5: save label   d: undo   q: quit",
-                (12, h - 36), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (90, 90, 90), 1)
+    write(out, "1-5: save   d: undo   q: quit", (12, h - 48), 0.55, (255, 255, 255))
     return out
 
 
-# ── main ──────────────────────────────────────────────────────────────────────
-def main():
-    parser = argparse.ArgumentParser(description="Collect eye-tracking training data")
-    parser.add_argument(
-        "--source",
-        choices=["esp32", "backend", "pi"],
-        default="esp32",
-        help="Frame source: esp32 (default) uses WebSocket, backend uses MJPEG HTTP, pi uses legacy TCP stream_client",
-    )
-    args = parser.parse_args()
-
-    conn      = init_db()
-    print(f"[collect] writing to DB: {DB}")
-    banner    = ""
+def main() -> None:
+    conn = init_db(USER_DB)
+    print(f"[collect] writing to {USER_DB}")
+    banner = ""
     banner_ts = 0.0
+    last_commit = time.time()
+    pending = 0
+    start_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM frames").fetchone()[0]
+    cnt: dict[int, int] = {}
 
-    # Batch commit tracking
-    last_commit_time = time.time()
-    pending_inserts = 0
+    try:
+        for bgr in preview_frames(PREVIEW_URL):
+            now = time.time()
+            cv2.imshow("Voxen — collect", draw(bgr, cnt, banner, banner_ts))
+            key = cv2.waitKey(1) & 0xFF
 
-    # Cached frame counts (refreshed at most once per second)
-    cnt = {}
-    last_count_refresh = time.time()
-
-    for bgr in get_frames(args.source):
-        current_time = time.time()
-
-        # Refresh counts cache at most once per second
-        if (current_time - last_count_refresh) >= 1.0:
-            cnt = get_counts(conn)
-            last_count_refresh = current_time
-
-        cv2.imshow("Voxen — collect", draw(bgr, cnt, banner, banner_ts))
-        key = cv2.waitKey(1) & 0xFF
-
-        if key == ord("q"):
-            break
-
-        elif key in [ord('1'), ord('2'), ord('3'), ord('4'), ord('5')]:
-            label  = key - ord('0')  # Convert key code to label (1-5)
-            gray64 = preprocess_eye_frame(bgr)
-            save_frame(conn, label, gray64)
-            pending_inserts += 1
-            banner    = f"saved  {LABELS[label]}"
-            banner_ts = time.time()
-
-            # Batch commit: every N inserts or every M seconds
-            if pending_inserts >= BATCH_COMMIT_SIZE or \
-               (time.time() - last_commit_time) >= BATCH_COMMIT_INTERVAL:
-                conn.commit()
-                pending_inserts = 0
-                last_commit_time = current_time
-
-        elif key == ord("d"):
-            delete_last(conn)
-            banner    = "deleted last"
-            banner_ts = time.time()
-            # Refresh counts cache after deletion
-            cnt = get_counts(conn)
-            last_count_refresh = current_time
-
-    # Final commit on exit to ensure no data loss
-    if pending_inserts > 0:
+            if key == ord("q"):
+                break
+            if ord("1") <= key <= ord("5"):
+                label = key - ord("0")
+                save_frame(conn, label, preprocess_eye_frame(bgr))
+                cnt[label] = cnt.get(label, 0) + 1
+                pending += 1
+                banner = f"saved {LABELS[label]}"
+                banner_ts = now
+                if pending >= BATCH_COMMIT_SIZE or (now - last_commit) >= BATCH_COMMIT_INTERVAL:
+                    conn.commit()
+                    pending = 0
+                    last_commit = now
+            elif key == ord("d"):
+                deleted = delete_last(conn, start_id)
+                pending = 0
+                cnt = get_counts(conn, start_id)
+                banner = "deleted last" if deleted else "nothing to undo"
+                banner_ts = now
+    except KeyboardInterrupt:
+        pass
+    finally:
         conn.commit()
-
-    conn.close()
-    cv2.destroyAllWindows()
-    print(f"Done — {DB}")
+        conn.close()
+        cv2.destroyAllWindows()
+        print(f"Done — {USER_DB}")
 
 
 if __name__ == "__main__":
