@@ -61,13 +61,13 @@ how far a person can look or turn.
     <td width="50%"><img src="docs/images/ai-chat.png" alt="AI chat with short replies to pick from"></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/emergency.png" alt="Emergency: siren, countdown and SMS"></td>
+    <td width="50%"><img src="docs/images/emergency.png" alt="Emergency: I need help, in large letters, and whether the SMS was delivered"></td>
     <td width="50%"><img src="docs/images/settings.png" alt="Settings: every way to control Voxen"></td>
   </tr>
 </table>
 
 - **Speak**: builds a sentence word by word. The next word is usually already there.
-- **Phrases**: whole sentences, spoken at once. A helper can add their own.
+- **Phrases**: whole sentences, spoken at once. A helper can add their own. **Food & drink** has its own screen.
 - **Keyboard**: letters with suggestions for everything else.
 - **Pain**: shows where it hurts and how much.
 - **AI chat**: a conversation partner, with short replies to pick from.
@@ -145,6 +145,7 @@ You use a communication aid, or care for someone who does? Tell us what is hard:
 
 ---
 
-Made by [students](https://github.com/alekmiltenov/Voxen/graphs/contributors) for TUES Fest 2026. [MIT license](LICENSE).
+Made by [students](https://github.com/alekmiltenov/Voxen/graphs/contributors) for TUES Fest 2026. The [slides](docs/presentation.pptx) (in Bulgarian) show an
+earlier version. [MIT license](LICENSE).
 Everyday messages by Keith Vertanen and Per Ola Kristensson, [CC BY 4.0](phrases/README.md). Webcam control with Google's
 [Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker), Apache 2.0.

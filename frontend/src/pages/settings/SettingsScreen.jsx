@@ -39,7 +39,7 @@ function Card({ title, hint, value, body, buttons = [], columns, nav }) {
 export function SettingsScreen({ tabs, cards, rows: customRows, note, children }) {
   const columns = useColumns(5, 3, 2)
   const lineColumns = useColumns(2, 1, 1)
-  const tabColumns = useColumns(5, 4, 2)
+  const tabColumns = useColumns(5, 3, 2)
   const lines = cards ? inLines(cards, lineColumns) : []
   const rows = customRows ?? lines.flatMap((line) => (isWide(line[0]) ? inRows(line[0].buttons ?? [], columns) : [line.flatMap(({ buttons = [] }) => buttons)]))
   const tabRows = tabs.length > 1 ? inRows(tabs, tabColumns) : []

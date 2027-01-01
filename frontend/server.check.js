@@ -48,8 +48,10 @@ test('Speak, Keyboard, the headset and the alarm with a local server', async (t)
       if (!child.pid || child.exitCode !== null) continue
       const stopped = once(child, 'close')
       // A Windows virtual environment starts another Python process.
-      if (platform === 'win32') execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'])
-      else child.kill('SIGKILL')
+      try {
+        if (platform === 'win32') execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'])
+        else child.kill('SIGKILL')
+      } catch { /* it ended by itself in this moment */ }
       await stopped
     }
     await chrome?.close()

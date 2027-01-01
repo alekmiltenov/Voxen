@@ -4,6 +4,8 @@ A small network looks at one picture from the eye camera and says where the eye 
 
 ## Calibrate first
 
+![The guide: “Look at the middle”, with a point to look at](../docs/images/eye-calibration.png)
+
 Open Settings, Calibration and choose Calibrate eye camera. Follow the spoken directions for about 20 seconds.
 Then practise each direction and close your eyes. Try the controls and choose Yes, keep it within 30 seconds.
 Keep the same headset connected until you confirm. Each step needs ten pictures. If too few arrive, check
