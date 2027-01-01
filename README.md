@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/demo.gif" width="820" alt="A person builds the sentence I need water with four small head movements, and Voxen says it aloud">
+  <img src="docs/images/demo.gif" width="820" alt="A person builds the sentence I need water with small head movements, and Voxen says it aloud">
 </p>
 
 <h1 align="center">Voxen</h1>
@@ -103,8 +103,9 @@ server adds the headset, better suggestions and memory. [Architecture](docs/arch
 A thumb-sized [XIAO ESP32S3 Sense](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/) with a camera, an MPU6050 motion sensor and four wires.
 [The guide](firmware/README.md) covers wiring, flashing and what to do when nothing arrives.
 
-Everyone's eyes and camera position are different, so train the gaze model with your own pictures.
-[This guide](eye_tracking/README.md) shows how, and how well it works.
+Everyone's eyes are different, and the camera never sits twice in the same place. So whenever the headset is put on, a
+spoken guide asks the person to look in every direction. That takes about 20 seconds. If it is not enough,
+[train the gaze model](eye_tracking/README.md) with your own pictures.
 
 No headset at hand? `python -m backend.simulate` plays both sensors.
 
@@ -117,8 +118,8 @@ Words, settings and camera pictures stay on the computer. Only two optional feat
 
 - Voxen is a student project, not a medical device. Never make it the only way to call for help.
 - It speaks and suggests English.
-- The eye camera was trained with pictures of one person. Everyone else has to
-  [train it](eye_tracking/README.md) first.
+- The eye camera learned from pictures of one person. Even with the 20-second calibration it recognized only 37% to 95%
+  of the directions, [depending on the day](eye_tracking/README.md). The webcam needs no training.
 - This version of the headset software has only been tested on a simulated board. The board gets hot: read the
   [safety notes](firmware/README.md) before anyone wears it.
 
@@ -131,4 +132,5 @@ You use a communication aid, or care for someone who does? Tell us what is hard:
 ---
 
 Made by [students](https://github.com/alekmiltenov/Voxen/graphs/contributors) for TUES Fest 2026. [MIT license](LICENSE).
-Everyday messages by Keith Vertanen and Per Ola Kristensson, [CC BY 4.0](phrases/README.md).
+Everyday messages by Keith Vertanen and Per Ola Kristensson, [CC BY 4.0](phrases/README.md). Webcam control with Google's
+[Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker), Apache 2.0.
