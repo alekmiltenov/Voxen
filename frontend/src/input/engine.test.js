@@ -9,7 +9,7 @@ const settings = { steadyMs: 100, selectBy: 'RIGHT', holdMs: 1000, repeat: false
 function play(options, ...parts) {
   const engine = createEngine(() => ({ ...settings, ...options }))
   const commands = []
-  let time = 0
+  let time = options.from ?? 0
   for (const part of parts) {
     const [direction, ms] = part.split(' ')
     if (direction === 'NEW') engine.forget()
@@ -112,6 +112,10 @@ test('a selection says when it was begun', () => {
   assert.equal(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'DOWN 300', 'RIGHT 1200').at(-1), 'SELECT 200')
   assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 40', 'CENTER 200', 'RIGHT 1200'), ['SELECT 440'])
   assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 200', 'CENTER 120', 'RIGHT 1200'), ['DOWN 200', 'SELECT 520'])
+})
+
+test('what was held when the input started was begun long ago', () => {
+  assert.deepEqual(play({ showBegin: true, from: 5000 }, 'RIGHT 1200', 'CENTER 200', 'RIGHT 1200'), ['SELECT 0', 'SELECT 6400'])
 })
 
 test('what was held when another screen opened has to be released first', () => {
