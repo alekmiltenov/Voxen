@@ -121,8 +121,8 @@ Words, settings and camera pictures stay on the computer. Three things can use t
 
 ## Good to know
 
-- Voxen is a student project, not a medical device. Nobody who depends on such an aid has tested it yet. Never make it the
-  only way to call for help.
+- Voxen is a student project, not a medical device. This version has not been tested with people who depend on
+  such an aid. Never make it the only way to call for help.
 - **After every start, click once in the window and check the volume.** Browsers keep the voice and the siren silent until
   the first click or key.
 - **Turn off sleep on the computer.** Voxen keeps the screen on while it is visible, but not after the lid is closed or the
