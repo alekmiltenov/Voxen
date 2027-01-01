@@ -5,7 +5,7 @@ import { createEngine } from './engine.js'
 const settings = { steadyMs: 100, selectBy: 'RIGHT', holdMs: 1000, repeat: false, repeatMs: 500 }
 
 // Plays "LEFT 300" as LEFT for 300 ms, one sample every 20 ms, and returns the commands with their times. NEW means that
-// another screen has opened.
+// another screen has opened, and SILENT that the sensor says nothing.
 function play(options, ...parts) {
   const engine = createEngine(() => ({ ...settings, ...options }))
   const commands = []
@@ -13,6 +13,8 @@ function play(options, ...parts) {
   for (const part of parts) {
     const [direction, ms] = part.split(' ')
     if (direction === 'NEW') engine.forget()
+    if (direction === 'SILENT') time += Number(ms)
+    if (direction === 'SILENT') continue
     for (const end = time + Number(ms); time < end; time += 20) {
       const { command, begunAt } = engine(direction, time)
       if (command) commands.push(`${command} ${options.showBegin ? begunAt : time}`)
@@ -105,19 +107,20 @@ test('changing a setting while the direction is held is not a new movement', () 
 })
 
 test('a selection says when it was begun', () => {
-  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'RIGHT 600', 'DOWN 40', 'RIGHT 600'), ['SELECT 200'])
-  assert.deepEqual(play({ showBegin: true, selectBy: 'CENTER' }, 'CENTER 200', 'LEFT 300', 'CENTER 1200'), ['LEFT 200', 'SELECT 200'])
-  // Nobody knows when it was begun while the signal was lost, so it counts from there.
-  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'NONE 2000', 'RIGHT 1200'), ['SELECT 200'])
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'RIGHT 600', 'DOWN 40', 'RIGHT 600'), ['SELECT 180'])
+  assert.deepEqual(play({ showBegin: true, selectBy: 'CENTER' }, 'CENTER 200', 'LEFT 300', 'CENTER 1200'), ['LEFT 180', 'SELECT 180'])
+  // Nobody knows what happened since the middle was seen last.
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'NONE 2000', 'RIGHT 1200'), ['SELECT 180'])
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'SILENT 1000', 'RIGHT 1200'), ['SELECT 180'])
   // A lost signal or a slow blink, which looks like "down", does not begin it anew. Only the middle does.
-  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'NONE 40', 'RIGHT 1200'), ['SELECT 200'])
-  assert.equal(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'DOWN 300', 'RIGHT 1200').at(-1), 'SELECT 200')
-  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 40', 'CENTER 200', 'RIGHT 1200'), ['SELECT 440'])
-  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 200', 'CENTER 120', 'RIGHT 1200'), ['DOWN 200', 'SELECT 520'])
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'NONE 40', 'RIGHT 1200'), ['SELECT 180'])
+  assert.equal(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'DOWN 300', 'RIGHT 1200').at(-1), 'SELECT 180')
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 40', 'CENTER 200', 'RIGHT 1200'), ['SELECT 420'])
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 200', 'CENTER 120', 'RIGHT 1200'), ['DOWN 180', 'SELECT 500'])
 })
 
 test('what was held when the input started was begun long ago', () => {
-  assert.deepEqual(play({ showBegin: true, from: 5000 }, 'RIGHT 1200', 'CENTER 200', 'RIGHT 1200'), ['SELECT 0', 'SELECT 6400'])
+  assert.deepEqual(play({ showBegin: true, from: 5000 }, 'RIGHT 1200', 'CENTER 200', 'RIGHT 1200'), ['SELECT 0', 'SELECT 6380'])
 })
 
 test('what was held when another screen opened has to be released first', () => {

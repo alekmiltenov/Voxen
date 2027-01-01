@@ -78,8 +78,8 @@ export function createEngine(options) {
 
   function sample(direction, time) {
     clock += Math.min(time - (last ?? time), LONGEST_GAP_MS)
+    if (direction !== 'CENTER') leftAt ??= last // nobody knows what happened since then
     last = time
-    if (direction !== 'CENTER') leftAt ??= time
     const command = next(direction, clock)
     if (direction === 'CENTER' && held === 'CENTER') leftAt = undefined
     return { command, progress, begunAt }

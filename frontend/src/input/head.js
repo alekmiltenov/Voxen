@@ -1,7 +1,7 @@
 import { ScanFace } from 'lucide-react'
 import { listen } from '../server.js'
 
-// The tilt sensor of the headset. The server sends null while the head is upright.
+// The tilt sensor of the headset. The server sends null while the head is upright, and NONE when it loses the sensor.
 export const head = {
   label: 'Head tilt',
   detail: 'with the headset',

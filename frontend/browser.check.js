@@ -340,6 +340,18 @@ describe('a resting pointer selects nothing behind an alert that comes up', () =
     assert.equal(await page.locator('.large-text').count(), 0)
   })
 
+  test('a tilt that began while the headset was lost closes it neither', async () => {
+    const page = await openWithAlert('', { mode: 'head' }, async (page) => (page.hold = await wearHeadset(page)))
+    await page.hold('CENTER', 300)
+    await page.fail()
+    await page.hold('CENTER', 100)
+    await page.clock.runFor(1000) // then the server says that the sensor is lost
+    await page.hold('NONE', 50)
+    await page.clock.runFor(1000)
+    await page.hold('RIGHT', 3000)
+    assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
   test('in a question', async () => {
     const page = await openWithAlert('settings/control', { mode: 'head' })
     await page.getByRole('button', { name: 'Input: Touch' }).click()
