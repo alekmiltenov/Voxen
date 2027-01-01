@@ -114,7 +114,7 @@ Of 2,214 pictures (rows: where the eye looked, columns: what the model said):
   about 10 milliseconds for a picture.
 - **Calibration** takes the 2048 numbers after the fourth convolution block. Subtract the mean of all calibration
   pictures, normalize each result and average by direction, including closed eyes. The nearest centre by cosine
-  wins. A closed-eye result clears the movement history and keeps the signal alive.
+  wins. Closed eyes take part in the vote of the last pictures like a direction.
 - **Training** counts rare directions more, and changes the light in 70% of the pictures: brighter, darker, or lit from one
   side. Shifting, turning, zooming and mirroring them as well helped in three of five tests with other days, but made the
   best of these results much worse (82% instead of 99%), so it is not used.
