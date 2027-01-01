@@ -20,8 +20,6 @@ function createMovement() {
   }
 }
 
-const isInside = ([x, y], { left, right, top, bottom }) => x >= left && x <= right && y >= top && y <= bottom
-
 let byHand = false // a helper uses the settings with a finger. Kept while another input is tried
 let tapped = false // the last button was chosen with a finger, not by a sensor or a key
 
@@ -98,7 +96,7 @@ export function watchPointer(act, showProgress, showRing, onUse) {
       if (next === tile) return
       leave()
       // It has to come from outside. Otherwise the tile was selected already, or has come up under the pointer.
-      if (!next || isInside(before, next.getBoundingClientRect())) return
+      if (!next || next.contains(document.elementFromPoint(...before))) return
       tile = next
       showRing(true)
       tile.focus()
@@ -115,7 +113,7 @@ export function watchPointer(act, showProgress, showRing, onUse) {
     pointerout: (event) => {
       if (event.relatedTarget || event.pointerType !== 'mouse') return
       leave()
-      hasMoved({ pointerType: 'mouse' }) // out of the window, so that the next place is a new one
+      hasMoved({ pointerType: 'mouse', clientX: -1, clientY: -1 }) // out of the window
     },
     wheel: leave,
     visibilitychange: () => document.hidden && leave(),

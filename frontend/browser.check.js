@@ -231,6 +231,16 @@ test('a failed alert is not closed by a key, a finger or a resting pointer that 
   await close.waitFor({ state: 'detached', timeout: 2000 })
 })
 
+test('a pointer that comes over the round corner of a tile selects it', async () => {
+  const page = await open('', { rest: true })
+  const { x, y } = await page.getByRole('button', { name: 'Phrases' }).boundingBox()
+  await page.mouse.move(5, 5)
+  await page.mouse.move(x + 2, y + 2)
+  await page.mouse.move(x + 40, y + 40)
+  await page.clock.runFor(3000)
+  assert.equal(await page.evaluate(() => location.hash), '#/phrases')
+})
+
 test('scrolling ends the rest of a pointer, because the tile moves away', async () => {
   const page = await open('settings/control', { rest: true }, sizes.small)
   await page.mouse.move(5, 5)

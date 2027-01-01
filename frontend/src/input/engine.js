@@ -19,7 +19,7 @@ export function createEngine(options) {
   let steadyAt = 0 // when that starts to count
   let held = 'NONE' // the direction that counts
   let heldAt = 0
-  let leftAt = 0 // when the middle was left, long ago if it was not seen yet. Only the middle ends a movement, not a blink
+  let leftAt = 0 // when the middle was left, long ago if it was not seen yet. Only seeing it again ends a movement
   let begunAt // the same for the movement that a selection belongs to. For the middle, that is the one before it
   let used = 'NONE' // had its effect, and has to be released before the next one
   let moved = false // resting in the middle selects only after a movement
@@ -79,7 +79,7 @@ export function createEngine(options) {
   function sample(direction, time) {
     clock += Math.min(time - (last ?? time), LONGEST_GAP_MS)
     last = time
-    if (direction !== 'CENTER' && direction !== 'NONE') leftAt ??= time
+    if (direction !== 'CENTER') leftAt ??= time
     const command = next(direction, clock)
     if (direction === 'CENTER' && held === 'CENTER') leftAt = undefined
     return { command, progress, begunAt }
