@@ -20,9 +20,10 @@ On Windows:
 On macOS and Linux, write `.venv/bin/python` instead of `.venv\Scripts\python`.
 
 1. **Record.** `collect` shows the camera picture. Ask the person to look in one direction and hold the key for it: `1` left,
-   `2` right, `3` up, `4` down, `5` center. `d` removes the last picture, `q` ends.
+   `2` right, `3` up, `4` down, `5` center. `d` removes the last picture from this run, `q` ends.
    Record every direction **twice, and take the headset off and put it on again in between**: it never sits in quite the
-   same place. Go on until the number of every direction at the bottom turns green (80 pictures).
+   same place. Go on until the number of every direction at the bottom turns green (80 pictures). Those numbers count only what
+   you recorded since starting `collect`.
 2. **Train.** `train` first tests itself on recordings it has not seen, prints how often each direction is right, and then
    learns from everything.
 3. **Start Voxen again.** Stop it with Ctrl+C in its window, then start it as usual. From now on it uses the new model.
@@ -46,24 +47,28 @@ These numbers are for the person in the pictures: 2,214 pictures of one eye, mad
 line is the average of 99.7% one way and 94.7% the other.
 
 **After the headset was taken off, expect less.** We trained in the same way with older recordings of our team, which have
-four directions and are not in this folder:
+four directions and are not in this folder (one day's pictures were mirrored first because left was on the other side that
+day; without that, the other days were 40%, 51% and 57% instead of 40%, 63% and 80%):
 
 | It learned from | Right on pictures of another sitting |
 | --- | --- |
 | Other days only | 40%, 63% and 80%, on three days |
 | The pictures in this folder and the first sitting of that day | 64% and 99%, on two days |
 
-It depends on how the headset sits. That is why step 1 asks you to take it off in between.
+It depends on how the headset sits. That is why step 1 asks you to take it off in between. The finished model learns from
+both recordings and is usually better than the test: with two older sittings, the test said 57% and the finished model
+recognized 81% of a third sitting (do not count on that every time, it is one case).
 
 **Another eye needs its own recordings.** As a stand-in we mirrored 461 of the pictures. The model that comes with Voxen
-recognizes 53% of them. After the two commands above, it recognized all of them in recordings it had not seen (their originals
-were left out). A real other eye is harder: the mirrored one has the same camera, light and sitting.
+recognizes 52.9% of them. After training with them (one recording per direction), it recognized 98.7% of the other
+recordings. Without the originals of these pictures in the training, it recognized 100%. A real other eye is harder: the
+mirrored one has the same camera, light and sitting.
 
-**Down is the weakest direction.** All 33 mistakes come from one of its eight recordings, in which the eye is almost closed.
+**Down is the weakest direction.** All 33 mistakes come from one of its eight recordings.
 
 **It takes a closed eye for "down"** (95% of 259 older pictures), because it never learned what that is. A quick blink does not
-matter, since Voxen waits until several pictures agree. But a slow one, or resting the eyes, moves down. So do not choose
-"Down" for selecting.
+matter, since Voxen waits until several pictures agree. But a slow one, or resting the eyes, moves down. For this reason,
+Voxen selects with "right".
 
 <details>
 <summary>How this was measured, and which mistakes it makes</summary>
