@@ -57,7 +57,7 @@ Errors always use a 4xx or 5xx status and `{"detail": "a sentence a person can r
 | `POST /api/chat` | `{"messages": [{"role": "user" \| "assistant", "text": "Hi"}]}` | `{"reply": "Hello!", "suggestions": ["How are you?"]}` |
 | `GET`, `POST /api/head/settings` | `{"alpha": 0.5, "threshold": 0.35, "deadzone": 0.2}`: smoothing (1 is none), the tilt in g that starts a direction, and the tilt below which it ends | the same object |
 | `POST /api/head/recenter` | none | `{"x": 0.02, "y": -0.1}`, the new neutral position |
-| `GET`, `POST /api/cnn/settings` | `{"stable_window_size": 3, "min_confidence": 0.5, "low_conf_reset_frames": 3, "stale_timeout_ms": 1000}` | the same object |
+| `GET`, `POST /api/cnn/settings` | `{"stable_window_size": 3, "min_confidence": 0.5, "low_conf_reset_frames": 3, "stale_timeout_ms": 1000}`: a direction counts if more than half of the last pictures agree | the same object |
 | `GET /api/camera/stream` | | MJPEG stream of the eye camera |
 
 ## WebSockets
