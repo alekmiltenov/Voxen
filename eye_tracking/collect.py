@@ -83,13 +83,20 @@ def save_frame(conn: sqlite3.Connection, label: int, gray_64: np.ndarray) -> Non
     conn.execute("INSERT INTO frames (label, image) VALUES (?, ?)", (label, png.tobytes()))
 
 
-def delete_last(conn: sqlite3.Connection) -> None:
-    conn.execute("DELETE FROM frames WHERE id = (SELECT MAX(id) FROM frames)")
+def delete_last(conn: sqlite3.Connection, since_id: int = 0) -> bool:
+    cur = conn.execute(
+        "DELETE FROM frames WHERE id = (SELECT MAX(id) FROM frames WHERE id > ?)",
+        (since_id,),
+    )
     conn.commit()
+    return cur.rowcount > 0
 
 
-def get_counts(conn: sqlite3.Connection) -> dict[int, int]:
-    rows = conn.execute("SELECT label, COUNT(*) FROM frames GROUP BY label").fetchall()
+def get_counts(conn: sqlite3.Connection, since_id: int = 0) -> dict[int, int]:
+    rows = conn.execute(
+        "SELECT label, COUNT(*) FROM frames WHERE id > ? GROUP BY label",
+        (since_id,),
+    ).fetchall()
     return {int(label): int(count) for label, count in rows}
 
 
@@ -129,7 +136,8 @@ def main() -> None:
     banner_ts = 0.0
     last_commit = time.time()
     pending = 0
-    cnt = get_counts(conn)
+    start_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM frames").fetchone()[0]
+    cnt: dict[int, int] = {}
 
     try:
         for bgr in preview_frames(PREVIEW_URL):
@@ -151,10 +159,10 @@ def main() -> None:
                     pending = 0
                     last_commit = now
             elif key == ord("d"):
-                delete_last(conn)
+                deleted = delete_last(conn, start_id)
                 pending = 0
-                cnt = get_counts(conn)
-                banner = "deleted last"
+                cnt = get_counts(conn, start_id)
+                banner = "deleted last" if deleted else "nothing to undo"
                 banner_ts = now
     finally:
         if pending > 0:

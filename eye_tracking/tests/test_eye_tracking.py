@@ -211,6 +211,46 @@ def test_collect_db_helpers_roundtrip(tmp_path):
     conn.close()
 
 
+def test_collect_counts_only_this_run_and_undo_keeps_earlier_days(tmp_path, monkeypatch):
+    db_path = tmp_path / "gaze.db"
+    conn = collect.init_db(db_path)
+    img = np.full((model.IMG_H, model.IMG_W), 100, dtype=np.uint8)
+    for _ in range(collect.TARGET):
+        collect.save_frame(conn, 1, img)
+    conn.commit()
+    conn.close()
+
+    frame = np.full((64, 64, 3), 100, dtype=np.uint8)
+    keys = iter([ord("d"), ord("1"), ord("2"), ord("d"), ord("d"), ord("d"), ord("q")])
+    seen_counts: list[dict[int, int]] = []
+
+    def fake_draw(bgr, cnt, banner, banner_ts):
+        seen_counts.append(dict(cnt))
+        return bgr
+
+    monkeypatch.setattr(collect, "USER_DB", db_path)
+    monkeypatch.setattr(collect, "preview_frames", lambda _url: iter([frame] * 7))
+    monkeypatch.setattr(collect, "draw", fake_draw)
+    monkeypatch.setattr(collect.cv2, "imshow", lambda *_args: None)
+    monkeypatch.setattr(collect.cv2, "destroyAllWindows", lambda: None)
+    monkeypatch.setattr(collect.cv2, "waitKey", lambda _ms: next(keys))
+
+    collect.main()
+
+    assert seen_counts == [
+        {},
+        {},
+        {1: 1},
+        {1: 1, 2: 1},
+        {1: 1},
+        {},
+        {},
+    ]
+    conn = collect.init_db(db_path)
+    assert collect.get_counts(conn) == {1: collect.TARGET}
+    conn.close()
+
+
 def test_make_group_folds_rejects_direction_with_single_block():
     labels = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
     blocks = np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
