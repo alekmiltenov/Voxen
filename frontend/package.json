@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "test": "node --test",
     "check": "node --test --test-concurrency=1 browser.check.js webcam.check.js",
+    "check:server": "node --test server.check.js",
     "preview": "vite preview"
   },
   "dependencies": {

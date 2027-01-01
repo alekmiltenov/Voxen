@@ -28,8 +28,8 @@ No headset? `python -m backend.simulate` plays one. The AI chat and the emergenc
 
 ## Checks
 
-GitHub runs these for every pull request. The first two need `pip install pytest ruff` in `.venv`, the last one Google
-Chrome.
+GitHub runs these for every pull request. The first two need `pip install pytest ruff` in `.venv`, the last two Google
+Chrome. For the last check, activate the Python environment or set `PYTHON` to its Python executable.
 
 ```bash
 ruff check .
@@ -39,6 +39,7 @@ npm run lint
 npm test
 npm run build
 npm run check      # opens every screen in Chrome
+npm run check:server  # runs the app with the Python server
 ```
 
 ## What every change to a screen must keep
