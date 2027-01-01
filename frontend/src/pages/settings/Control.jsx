@@ -17,8 +17,9 @@ const directions = [
 // For every sensor: how its directions select and move.
 function engineCards(name, values) {
   const card = (id, save = change) => ({ id, value: values[id], set: (value) => save({ [name]: { ...settings.get()[name], [id]: value } }) })
+  const short = name === 'eyeCamera' ? 'Closed eyes count as "Down".' : 'A short movement only moves.'
   return [
-    choice({ ...card('selectBy', tryOut), title: 'Select with', hint: 'Hold this direction to select. A short movement only moves.', options: directions }),
+    choice({ ...card('selectBy', tryOut), title: 'Select with', hint: `Hold this direction to select. ${short}`, options: directions }),
     stepper({ ...card('holdMs'), title: 'Hold time', hint: 'How long to hold it until it selects', show: seconds, less: 'Shorter', more: 'Longer' }),
     stepper({ ...card('steadyMs'), title: 'Reaction time', hint: 'Longer ignores small twitches', show: seconds, less: 'Shorter', more: 'Longer' }),
     onOff({ ...card('repeat'), title: 'Keep moving', hint: 'Moves on while a direction is held' }),
