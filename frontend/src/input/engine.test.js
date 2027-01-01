@@ -111,6 +111,7 @@ test('a selection says when it was begun', () => {
   assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'NONE 40', 'RIGHT 1200'), ['SELECT 200'])
   assert.equal(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'DOWN 300', 'RIGHT 1200').at(-1), 'SELECT 200')
   assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 40', 'CENTER 200', 'RIGHT 1200'), ['SELECT 440'])
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 200', 'CENTER 120', 'RIGHT 1200'), ['DOWN 200', 'SELECT 520'])
 })
 
 test('what was held when another screen opened has to be released first', () => {

@@ -1,6 +1,6 @@
 import { Check, Undo2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { isMeantFor, works } from '../input/input.js'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { hasToShow, isMeantFor, works } from '../input/input.js'
 import { modes } from '../input/sources.js'
 import { useGridNav } from '../navigation/useGridNav.js'
 import { change, goBack, useSettings } from '../settings.js'
@@ -13,12 +13,16 @@ const SECONDS = 30
 // Whoever chooses an input that does not work for them could not choose anything any more, and the same goes for the
 // direction that selects or the resting pointer. So a change has to show that it works before it can be kept, otherwise
 // the settings before it come back.
-export function KeepMode() {
+export function KeepMode({ isCovered }) {
   const { mode } = useSettings()
   const workingSince = useStore(works)
   const [openedAt] = useState(() => performance.now())
   const [left, setLeft] = useState(SECONDS)
 
+  // Each change, and once more after an alert that covered the question.
+  useLayoutEffect(() => {
+    if (!isCovered) hasToShow()
+  }, [isCovered])
   useEffect(() => {
     const timer = setInterval(() => setLeft((seconds) => seconds - 1), 1000)
     return () => clearInterval(timer)

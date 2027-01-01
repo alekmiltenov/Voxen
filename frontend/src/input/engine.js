@@ -79,9 +79,10 @@ export function createEngine(options) {
   function sample(direction, time) {
     clock += Math.min(time - (last ?? time), LONGEST_GAP_MS)
     last = time
+    if (direction !== 'CENTER' && direction !== 'NONE') leftAt ??= time
+    const command = next(direction, clock)
     if (direction === 'CENTER' && held === 'CENTER') leftAt = undefined
-    else if (direction !== 'CENTER' && direction !== 'NONE') leftAt ??= time
-    return { command: next(direction, clock), progress, begunAt }
+    return { command, progress, begunAt }
   }
   // For a new screen: what is seen since before was not meant for it, and has to be released first.
   sample.forget = () => {

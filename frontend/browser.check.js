@@ -300,6 +300,22 @@ describe('a resting pointer selects nothing behind an alert that comes up', () =
     assert.equal(await page.locator('.large-text').count(), 1)
   })
 
+  test('closing it with a double tap keeps nothing that was being tried', async () => {
+    const page = await openWithAlert('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.mouse.move(6, 6)
+    await page.mouse.move(5, 5)
+    await page.getByRole('button', { name: 'Yes, keep it' }).waitFor({ timeout: 2000 })
+    await page.fail()
+    await page.clock.runFor(1100)
+    const { x, y } = await page.getByRole('button', { name: 'Close' }).boundingBox()
+    await page.touchscreen.tap(x + 60, y + 40)
+    await page.touchscreen.tap(x + 60, y + 40)
+    await page.locator('.large-text', { hasText: 'NOT sent' }).waitFor({ state: 'detached', timeout: 2000 })
+    const { mode, before } = await page.evaluate(() => JSON.parse(localStorage.voxen))
+    assert.ok(mode === 'head' || before)
+  })
+
   test('a tilt from before closes it neither, also if the head is back in use only now', async () => {
     const page = await openWithAlert('settings/control', { mode: 'head' }, async (page) => (page.hold = await wearHeadset(page)))
     await page.getByRole('button', { name: 'Input: Touch' }).click()
@@ -318,7 +334,7 @@ describe('a resting pointer selects nothing behind an alert that comes up', () =
     await page.getByRole('button', { name: 'Input: Touch' }).click()
     await page.mouse.move(6, 6)
     await restOn('Yes, keep it', page)
-    assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 1)
   })
 })
 
@@ -427,6 +443,22 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     await hold('LEFT', 300)
     await hold('CENTER', 4000)
     assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+  })
+
+  test('every change has to show again that it works', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    const hold = await wearHeadset(page)
+    const yes = page.getByRole('button', { name: 'Yes, keep it' })
+    await page.getByRole('button', { name: 'Select with: Up' }).click()
+    await hold('LEFT', 300)
+    await yes.waitFor({ timeout: 2000 })
+    await page.getByRole('button', { name: 'No, go back' }).click()
+    await hold('CENTER', 300)
+    await page.getByRole('button', { name: 'Select with: Middle' }).click()
+    assert.equal(await yes.count(), 0)
+    await hold('LEFT', 300)
+    await hold('CENTER', 4000)
+    assert.equal(await yes.count(), 1)
   })
 
   test('one that works can be kept', async () => {
