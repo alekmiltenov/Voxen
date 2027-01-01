@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { apiGet, apiPost, createSuggestSocket } from "../api";
-import DwellButton from "../components/DwellButton";
+import { apiGet, apiPost, createSuggestSocket } from "../legacy/api.js";
+import { DwellButton } from "../legacy/Legacy.jsx";
 
 const DEFAULT_STARTERS = [
   "I need", "I feel", "I want", "Can you",

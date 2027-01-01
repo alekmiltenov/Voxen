@@ -1,50 +1,50 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import Home        from "./pages/Home";
-import Communicate from "./pages/Communicate";
-import Compose     from "./pages/Compose";
-import Actions     from "./pages/Actions";
-import Keyboard    from "./pages/Keyboard";
-import AIChat      from "./pages/AIChat";
-import Pain        from "./pages/Pain";
-import FoodAndWater   from "./pages/FoodAndWater";
-import CaretakerDashboard from "./pages/caretaker/CaretakerDashboard";
-import { InputControlProvider, useInputControl } from "./pages/InputControlContextV2";
-import Settings from "./pages/Settings";
-import EyeTrackingDebug from "./components/EyeTrackingDebug";
-import RecenterOverlay from "./components/RecenterOverlay";
+import { useEffect } from 'react'
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { KeepMode } from './components/KeepMode.jsx'
+import { LargeText } from './components/LargeText.jsx'
+import { startInput } from './input/input.js'
+import { centering } from './input/webcam.js'
+import { Legacy, OldCompose, OldKeyboard } from './legacy/Legacy.jsx'
+import AIChat from './pages/AIChat.jsx'
+import Emergency from './pages/Emergency.jsx'
+import FoodAndDrink from './pages/FoodAndDrink.jsx'
+import Home from './pages/Home.jsx'
+import Pain from './pages/Pain.jsx'
+import Phrases from './pages/Phrases.jsx'
+import Settings from './pages/settings/Settings.jsx'
+import Speak from './pages/Speak.jsx'
+import { useSettings } from './settings.js'
+import { useStore } from './store.js'
+import { unsaid } from './talk/speak.js'
 
-function AppContent() {
-  const { mode, showRecenterOverlay, showEyeCenterOverlay } = useInputControl();
-  const shouldShowOverlay = showRecenterOverlay || (mode === "eyes" && showEyeCenterOverlay);
+export default function App() {
+  const { mode, before } = useSettings()
+  const toRead = useStore(unsaid)
+  const isCentering = useStore(centering)
+  useEffect(() => startInput(mode), [mode])
 
   return (
     <>
-      <Routes>
-        <Route path="/"            element={<Home />} />
-        <Route path="/communicate" element={<Communicate />} />
-        <Route path="/compose"     element={<Compose />} />
-        <Route path="/actions"     element={<Actions />} />
-        <Route path="/pain"        element={<Pain />} />
-        <Route path="/food-and-water"  element={<FoodAndWater />} />
-        <Route path="/keyboard"    element={<Keyboard />} />
-        <Route path="/ai-chat"     element={<AIChat />} />
-        <Route path="/caretaker"   element={<CaretakerDashboard />} />
-        <Route path="/settings"    element={<Settings />} />
-      </Routes>
-      <EyeTrackingDebug />
-      {shouldShowOverlay && <RecenterOverlay />}
+      <div inert={!!(toRead || before)}>
+        <HashRouter>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/speak" element={<Speak />} />
+            <Route path="/phrases" element={<Phrases />} />
+            <Route path="/keyboard" element={<OldKeyboard />} />
+            <Route path="/compose" element={<OldCompose />} />
+            <Route path="/pain" element={<Legacy><Pain /></Legacy>} />
+            <Route path="/ai-chat" element={<Legacy><AIChat /></Legacy>} />
+            <Route path="/food-and-drink" element={<FoodAndDrink />} />
+            <Route path="/emergency" element={<Emergency />} />
+            <Route path="/settings/:section?" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </HashRouter>
+      </div>
+      {before && <div inert={!!toRead}><KeepMode isCovered={!!toRead} /></div>}
+      {toRead && <LargeText key={toRead.text} {...toRead} />}
+      {isCentering && <p className="look-here">Look here</p>}
     </>
-  );
+  )
 }
-
-function App() {
-  return (
-    <InputControlProvider>
-      <BrowserRouter>
-        <AppContent />
-      </BrowserRouter>
-    </InputControlProvider>
-  );
-}
-
-export default App;

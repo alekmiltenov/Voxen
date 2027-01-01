@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { apiPost } from "../api";
-import { useInputControl } from "./InputControlContextV2";
-import { GazeIndicator } from "../components/EyeTrackingDebug";
+import { apiPost, useInputControl } from "../legacy/api.js";
+import { GazeIndicator } from "../legacy/Legacy.jsx";
+import { settings } from "../settings.js";
 
 const ROWS = [
   ["Q","W","E","R","T","Y","U","I","O","P"],
@@ -462,21 +462,9 @@ export default function Keyboard() {
         return;
       }
 
-      if (e.key === " ") {
+      if (e.key === " " && settings.get().mode !== "switch") {
         e.preventDefault();
         setText(t => t + " ");
-        return;
-      }
-
-      if (e.key === "Enter") {
-        e.preventDefault();
-        void goToCompose();
-        return;
-      }
-
-      if (e.key === "Escape") {
-        e.preventDefault();
-        void persistAndReturn();
         return;
       }
 
@@ -486,9 +474,9 @@ export default function Keyboard() {
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [goToCompose, persistAndReturn]);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
 
   useEffect(() => {
     const onPaste = (e) => {
