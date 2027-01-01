@@ -47,11 +47,15 @@ async function open(name, settings = {}, [width, height] = sizes.laptop) {
   }, { ...settings, ...before })
   await context.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('', 'NotAllowedError') }
+    window.ownPerformance = performance
   })
   const page = await context.newPage()
   page.errors = []
   page.on('pageerror', (error) => page.errors.push(error.message))
   await page.clock.install()
+  await page.addInitScript(() => { // the clock's own knows nothing about reloads
+    performance.getEntriesByType = (type) => window.ownPerformance.getEntriesByType(type)
+  })
   await page.goto(server.resolvedUrls.local[0] + '#/' + screen)
   await page.waitForSelector('[data-here]')
   // From now on time passes only when a test says so. Otherwise the result would depend on how busy the computer is.
@@ -304,8 +308,10 @@ describe('the alarm', { concurrency: true }, () => {
     await page.clock.runFor(60000)
     assert.deepEqual([await siren(page), requests.length], [undefined, 0])
 
+    const asked = page.waitForRequest(/emergency/)
     await tile(page, 'Try again').click()
     await page.getByText('Sending the SMS').waitFor()
+    await asked
     await page.reload()
     await page.getByText('Nobody knows whether the SMS went out').waitFor()
     assert.equal(requests.length, 1)
@@ -340,14 +346,15 @@ describe('the alarm', { concurrency: true }, () => {
     assert.equal(requests.length, 1)
     assert.deepEqual(copy.errors, [])
 
-    // After the first tab is closed, a tab with the saved alarm still says what is known.
+    // The first tab may have sent the SMS after it was copied, so after it closes the copy does not say "NOT sent".
     const second = await open('SMS in 5 s')
     const savedSecond = await second.evaluate(() => sessionStorage.getItem('voxen-alarm'))
     const context = second.context()
     await second.close()
     const restored = await duplicate(context, savedSecond)
+    await restored.evaluate(async () => { while ((await navigator.locks.query()).pending.length); }) // closing takes real time
     await restored.clock.runFor(2000)
-    await restored.getByText('SMS was NOT sent').waitFor()
+    await restored.getByText('Nobody knows whether the SMS went out').waitFor()
     assert.deepEqual(restored.errors, [])
   })
 
