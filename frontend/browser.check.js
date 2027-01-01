@@ -317,6 +317,17 @@ test('what appears by itself is closed only by a direction that was begun after 
   assert.match(await large.innerText({ timeout: 2000 }), /no voice[^]*I need/)
 })
 
+test('a resting pointer selects nothing behind the alarm', async () => {
+  const page = await open('speak', { rest: true })
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Back', exact: true }).hover()
+  await page.clock.runFor(500)
+  await page.evaluate(() => buttons().find((button) => nameOf(button) === 'Help').click())
+  await page.clock.runFor(3000)
+  await page.keyboard.press('Escape')
+  await page.getByRole('heading', { name: 'Speak' }).waitFor({ timeout: 2000 })
+})
+
 test('a resting pointer selects nothing behind what appears by itself', async () => {
   const page = await open('speak', { rest: true })
   await page.evaluate(() => (speechSynthesis.getVoices = () => []))
@@ -412,6 +423,16 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     await page.getByRole('button', { name: 'No, go back' }).tap()
     await page.locator('.large-text').waitFor({ state: 'detached', timeout: 2000 })
     assert.equal(await input(page), 'Settings. Input: Head tilt')
+  })
+
+  test('the question keeps the input, also if another page opens behind it', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).click()
+    await page.evaluate(() => (location.hash = '#/speak'))
+    await page.getByRole('heading', { name: 'Speak' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.large-text').waitFor({ state: 'detached', timeout: 2000 })
+    assert.equal(await page.evaluate(() => location.hash), '#/speak')
   })
 
   test('reading the question is no answer', async () => {
