@@ -2,8 +2,6 @@
 
 Voxen turns small movements (a gaze, a head tilt, one switch) into speech and actions.
 
-> This is the design the open issues are bringing the code to. Until they are closed, some paths below still differ.
-
 ```mermaid
 flowchart LR
   subgraph Sensors
@@ -34,7 +32,7 @@ flowchart LR
 ```
 
 Everything a person needs in order to be heard works without the internet. Only the emergency SMS and the AI chat
-need it.
+need it. If the computer has no English voice, the browser may use one from the internet, and the settings say so.
 
 | Folder | What it is |
 | --- | --- |

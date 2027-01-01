@@ -20,11 +20,12 @@ if (voiceOf) {
 }
 
 export const voiceId = (voice) => voice.voiceURI || voice.name
+const isEnglish = ({ lang }) => !!lang?.toLowerCase().startsWith('en')
 
 // English first, offline voices before online ones, then by name.
 export function sortVoices(voices) {
   const seen = new Set()
-  const rank = (voice) => (voice.lang?.toLowerCase().startsWith('en') ? 0 : 2) + (voice.localService ? 0 : 1)
+  const rank = (voice) => (isEnglish(voice) ? 0 : 2) + (voice.localService ? 0 : 1)
   return voices
     .filter((voice) => {
       const id = voiceId(voice)
@@ -54,7 +55,7 @@ export function subscribeVoices(listener) {
 
 function utterance(text, voices) {
   const { voice, rate, pitch } = settings.get()
-  const english = voices.filter(({ lang }) => lang.startsWith('en'))
+  const english = voices.filter(isEnglish)
   const chosen = voices.find((option) => voiceId(option) === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? sortVoices(voices)[0]
   return Object.assign(new SpeechSynthesisUtterance(text), { voice: chosen, lang: chosen.lang, rate, pitch })
 }

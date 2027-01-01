@@ -33,11 +33,12 @@ pins, then wire the motion sensor. Pins that are only pushed in lose contact.
 2. Copy `voxen_esp32/voxen_config.example.h` to `voxen_esp32/voxen_config.h`.
    Fill in the Wi-Fi name, password and computer IPv4 address (no URL prefix).
    Keep this file private. Leave the port at 8000.
-3. From the repository root run `python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000`.
-   In Windows Defender Firewall with Advanced Security, choose **Inbound Rules >
-   New Rule > Port > TCP**, enter **8000**, allow the connection and select
-   **Private** only. Name it Voxen. Limit remote addresses to Local subnet
-   under the rule's Scope tab.
+3. Start Voxen with `python start.py` from the main folder. If Windows asks
+   whether Python may use the network, allow it for private networks only.
+   If it does not ask, open Windows Defender Firewall with Advanced Security,
+   choose **Inbound Rules > New Rule > Port > TCP**, enter **8000**, allow the
+   connection and select **Private** only. Name it Voxen. Limit remote
+   addresses to Local subnet under the rule's Scope tab.
 
 ## Flash over USB
 

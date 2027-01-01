@@ -29,7 +29,7 @@ export function Voice({ tabs }) {
     ? 'No voices are available in this browser yet.'
     : current.local
       ? 'Works offline. English voices are listed first.'
-      : 'Needs an internet connection.'
+      : 'Needs the internet. Every sentence goes to the maker of this voice.'
 
   const cards = [
     {

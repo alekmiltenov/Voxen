@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "test": "node --test",
     "check": "node --test --test-concurrency=1 browser.check.js webcam.check.js",
+    "check:server": "node --test server.check.js",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -21,8 +22,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
     "axe-core": "^4.14.1",
     "eslint": "^9.39.4",

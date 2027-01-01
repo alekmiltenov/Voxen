@@ -24,6 +24,13 @@ jobs:
       - run: pip install -r requirements.txt pytest ruff==0.17.8
       - run: ruff check .
       - run: python -m pytest backend eye_tracking
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build && npm run check:server
+        working-directory: frontend
 
   frontend:
     runs-on: ubuntu-latest

@@ -48,6 +48,8 @@ async function open(name, settings = {}, [width, height] = sizes.laptop) {
   await context.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('', 'NotAllowedError') }
     window.ownPerformance = performance
+    window.awake = 0
+    navigator.wakeLock.request = async () => void window.awake++
   })
   const page = await context.newPage()
   page.errors = []
@@ -583,6 +585,18 @@ describe('what was there before a sentence that nobody could hear does not close
   })
 })
 
+test('the screen stays on, also after the page was hidden', async () => {
+  const page = await open('')
+  assert.equal(await page.evaluate(() => window.awake), 1)
+  const show = (hidden) => page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    return window.awake
+  }, hidden)
+  assert.deepEqual([await show(true), await show(false)], [1, 2])
+  await page.close()
+})
+
 test('a sentence that the browser refuses to say is shown large', async () => {
   const page = await open('speak', {}, sizes.phone)
   // Chrome does so inside speak() until the first click or key, which somebody who looks or tilts never makes.
@@ -957,7 +971,7 @@ test('voice settings load late voices and status reflects /api/health honestly',
     speechSynthesis.getVoices = () => [{ voiceURI: 'online-en', name: 'Cloud', lang: 'en-US', localService: false }]
     speechSynthesis.dispatchEvent(new Event('voiceschanged'))
   })
-  await page.getByText('Needs an internet connection.').waitFor()
+  await page.getByText('Needs the internet. Every sentence goes to the maker of this voice.').waitFor()
   await page.evaluate(() => {
     speechSynthesis.getVoices = () => [
       { voiceURI: 'bg', name: 'Ivan', lang: 'bg-BG', localService: true },

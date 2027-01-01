@@ -6,7 +6,7 @@ import sqlite3
 import time
 from itertools import cycle
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
 from websockets.sync.client import connect
 
@@ -46,6 +46,7 @@ def play(url, direction):
         [cv2.imencode(".jpg", np.zeros((64, 64), np.uint8))[1].tobytes()]
     )
     status = url.replace("ws", "http", 1) + "/api/calibration"
+    local = build_opener(ProxyHandler({}))  # A proxy cannot reach this computer.
     sequence = (
         [direction]
         if direction
@@ -58,7 +59,7 @@ def play(url, direction):
         for name in cycle(sequence):
             x, y = TILTS[name]
             for _ in range(15):
-                with urlopen(status, timeout=2) as response:
+                with local.open(status, timeout=2) as response:
                     target = json.load(response)["target"]
                 camera.send(next(frames[target or name]))
                 imu.send(json.dumps({"x": x, "y": y, "z": (1 - x * x - y * y) ** 0.5}))
