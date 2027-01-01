@@ -46,7 +46,9 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
 async function wearHeadset(page) {
   const address = page.url()
   await page.goto('about:blank') // nothing that was asked before gets an answer now
-  const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
+  let connect
+  const connected = new Promise((resolve) => (connect = resolve))
+  await page.context().routeWebSocket(/ws\/head/, connect)
   await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
   await page.goto(address)
   const socket = await connected
@@ -58,13 +60,17 @@ async function wearHeadset(page) {
   }
 }
 
-// A finger that stays on this place for some milliseconds.
-async function touch(page, x, y, ms) {
+// A finger that stays on this place for some milliseconds, while something else happens.
+async function touch(page, x, y, ms, meanwhile) {
   const finger = await page.context().newCDPSession(page)
   await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await meanwhile()
   await page.clock.runFor(ms)
   await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 }
+
+// Until the dialog with this text has the input, which is a moment after it can be seen.
+const dialog = (page, hasText) => page.locator('.large-text', { hasText, has: page.locator(':focus') }).waitFor()
 
 async function assertAll(page, reached) {
   const missed = await page.evaluate((reached) => buttons().filter((_, i) => !reached.includes(i)).map(nameOf), [...reached])
@@ -181,13 +187,15 @@ test('a failed alert is closed only by a direction that was begun after its firs
   await page.getByRole('button', { name: 'Send the alert' }).click()
   await page.evaluate(() => (location.hash = '#/speak'))
   for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
-  await page.clock.runFor(4000) // this sentence is shown large now, and is about to be closed when the alert fails
+  await page.clock.runFor(4000)
+  await dialog(page, 'I need') // it is about to be closed when the alert fails
   const progress = () => page.evaluate(() => Number(document.documentElement.style.getPropertyValue('--progress')))
   const fail = async () => {
     await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
-    await page.locator('.large-text', { hasText: 'NOT sent' }).waitFor()
+    await dialog(page, 'NOT sent')
   }
-  while (await progress() < 0.5) await hold('RIGHT', 50)
+  await hold('RIGHT', 800)
+  assert.ok(await progress() > 0.3)
   await fail()
   await hold('RIGHT', 2500)
   assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /NOT sent/)
@@ -214,7 +222,7 @@ test('a failed alert is not closed by a key, a finger or a resting pointer that 
   await page.mouse.move(x + 20, y + 20)
   await page.mouse.move(x + 21, y + 20)
   await page.clock.runFor(900)
-  await touch(page, x + 20, y + 20, 500)
+  await touch(page, x + 20, y + 20, 500, () => page.keyboard.press('Enter'))
   await page.clock.runFor(3000)
   await page.keyboard.down('Escape') // still the same press
   assert.equal(await close.count(), 1)
@@ -239,7 +247,7 @@ describe('a resting pointer selects nothing behind an alert that comes up', () =
     await page.context().route(/\/api\/emergency/, (route) => (alert = route))
     page.fail = async () => {
       await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
-      await page.locator('.large-text', { hasText: 'NOT sent' }).waitFor()
+      await dialog(page, 'NOT sent')
     }
     await page.getByRole('button', { name: 'Send the alert' }).click()
     await page.evaluate((screen) => (location.hash = `#/${screen}`), screen)
@@ -347,6 +355,18 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     assert.equal(await page.evaluate(() => location.hash), '#/speak')
   })
 
+  test('a hand that shakes does not keep anything', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).tap()
+    const yes = page.getByRole('button', { name: 'Yes, keep it' })
+    await page.clock.runFor(900)
+    await yes.tap()
+    assert.equal(await yes.count(), 1)
+    await page.clock.runFor(200)
+    await yes.tap()
+    await yes.waitFor({ state: 'detached', timeout: 2000 })
+  })
+
   test('reading the question is no answer', async () => {
     const page = await open('settings/control', { mode: 'head' })
     const hold = await wearHeadset(page)
@@ -359,6 +379,7 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
   test('one that works can be kept', async () => {
     const page = await open('settings/control')
     await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).click()
+    await page.clock.runFor(1100)
     await choose(page, 'Yes, keep it')
     await page.reload()
     assert.equal(await input(page), 'Settings. Input: One switch')
@@ -367,7 +388,9 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
   test('the arrow keys can go back to "Touch"', async () => {
     const page = await open('settings/control', withSwitch)
     await choose(page, 'Input: Touch finger or mouse')
-    for (const key of ['ArrowLeft', 'ArrowLeft', 'Enter']) await page.keyboard.press(key)
+    for (const key of ['ArrowLeft', 'ArrowLeft']) await page.keyboard.press(key)
+    await page.clock.runFor(1100)
+    await page.keyboard.press('Enter')
     await page.reload()
     assert.equal(await input(page), 'Settings. Input: Touch')
   })

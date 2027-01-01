@@ -14,7 +14,8 @@ const DIRECTIONS = ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER']
 const KEYS = { ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown: 'DOWN', Enter: 'SELECT', ' ': 'SELECT', Escape: 'BACK' }
 
 export const signal = createStore(true) // false while the chosen sensor is not heard
-export const works = createStore(false) // whether the chosen input has done something since it was chosen
+export const works = createStore(0) // since when it is known that the chosen input works, or 0
+const itWorks = () => works.get() || works.set(performance.now())
 
 const screens = []
 const dialogs = [] // cover every screen, also one that opens later
@@ -36,15 +37,13 @@ function act(what, since = performance.now()) {
   isOwn = false
 }
 
+// Every finger and the mouse have a pointerId. A click of a screen reader has one that never went down, so it begins now.
+// Older browsers give a click none, and then the last one that went down counts.
 function listenToClicks() {
-  let downAt
+  const downAt = {}
   return listen({
-    pointerdown: () => (downAt = performance.now()),
-    pointercancel: () => (downAt = undefined),
-    click() {
-      if (!isOwn) begunAt = downAt ?? performance.now() // a screen reader clicks without a finger
-      downAt = undefined
-    },
+    pointerdown: ({ pointerId }) => (downAt[pointerId] = downAt[undefined] = performance.now()),
+    click: ({ pointerId }) => isOwn || (begunAt = downAt[pointerId] ?? performance.now()),
   })
 }
 
@@ -88,13 +87,14 @@ export const showFocus = () => toTop('HERE')
 
 export function startInput(mode) {
   scanning = mode === 'switch'
-  works.set(scanning) // choosing with a switch takes two presses at the right moment, which is proof enough
+  works.set(0)
+  if (scanning) itWorks() // choosing with a switch takes two presses at the right moment, which is proof enough
   scanLater()
   showRing(mode !== 'touch')
   const stops = [
     listenToClicks(),
     listenToKeys(),
-    scanning ? listenToSwitch(press) : watchPointer(act, (now) => showProgress('pointer', now), showRing, () => mode === 'touch' && works.set(true)),
+    scanning ? listenToSwitch(press) : watchPointer(act, (now) => showProgress('pointer', now), showRing, () => mode === 'touch' && itWorks()),
     ...(sources[mode] ? [listenToSensor(mode)] : []),
   ]
   return () => stops.forEach((stop) => stop())
@@ -126,7 +126,7 @@ function listenToSensor(mode) {
     if (!command) return
     // The first command of a new input only shows that it works, see KeepMode.jsx.
     if (settings.get().before && !works.get()) {
-      works.set(true)
+      itWorks()
       engine.forget() // reading the question is not an answer yet, also if the middle selects
     } else send(command, begunAt)
   }
@@ -163,7 +163,7 @@ function listenToKeys() {
     showRing(true)
     if (event.repeat && (command === 'SELECT' || command === 'BACK')) return // holding the key down counts once
     if (command !== 'SELECT') {
-      if (command !== 'BACK' && settings.get().mode === 'touch') works.set(true) // the arrow keys belong to it
+      if (command !== 'BACK' && settings.get().mode === 'touch') itWorks() // the arrow keys belong to it
       send(command)
     } else if (scanning) press()
     else send('SELECT')

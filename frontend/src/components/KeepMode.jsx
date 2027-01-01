@@ -1,6 +1,6 @@
 import { Check, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { works } from '../input/input.js'
+import { isMeantFor, works } from '../input/input.js'
 import { modes } from '../input/sources.js'
 import { useGridNav } from '../navigation/useGridNav.js'
 import { change, goBack, useSettings } from '../settings.js'
@@ -15,7 +15,8 @@ const SECONDS = 30
 // the settings before it come back.
 export function KeepMode() {
   const { mode } = useSettings()
-  const isWorking = useStore(works)
+  const workingSince = useStore(works)
+  const [openedAt] = useState(() => performance.now())
   const [left, setLeft] = useState(SECONDS)
 
   useEffect(() => {
@@ -26,15 +27,16 @@ export function KeepMode() {
     if (left <= 0) goBack()
   }, [left])
 
+  const keep = () => isMeantFor(Math.max(openedAt, workingSince)) && change({ before: '' })
   const rows = [[
-    isWorking && { id: 'keep', label: 'Yes, keep it', icon: Check, run: () => change({ before: '' }) },
+    workingSince && { id: 'keep', label: 'Yes, keep it', icon: Check, run: keep },
     { id: 'undo', label: 'No, go back', detail: `by itself in ${left} s`, icon: Undo2, run: goBack },
   ].filter(Boolean)]
   const nav = useGridNav(rows, { start: 'undo', onBack: goBack, isDialog: true })
   return (
     <div className="large-text" role="dialog" aria-modal="true" data-direct>
       <p>Input: {modes[mode].label}</p>
-      <FitText>{isWorking ? 'Does this work for you?' : mode === 'touch' ? 'Touch here to try it' : 'Move once to try it'}</FitText>
+      <FitText>{workingSince ? 'Does this work for you?' : mode === 'touch' ? 'Touch here to try it' : 'Move once to try it'}</FitText>
       <Rows rows={rows} nav={nav} />
     </div>
   )
