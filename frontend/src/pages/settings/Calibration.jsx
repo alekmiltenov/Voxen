@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { isCalibrated, names, steps } from '../../input/calibration.js'
+import { eyeNote } from '../../input/eyeCamera.js'
 import { modes } from '../../input/sources.js'
 import { centerAgain, guide, live } from '../../input/webcam.js'
-import { health, listen, post } from '../../server.js'
+import { get, health, listen, post } from '../../server.js'
 import { useSettings } from '../../settings.js'
 import { useStore } from '../../store.js'
 import { percent, seconds, stepper } from './cards.js'
@@ -41,6 +42,29 @@ export function Calibration({ tabs }) {
   const [view, setView] = useState(mode === 'eyeCamera')
   const [note, setNote] = useState('')
   const server = useStore(health)
+  const result = useStore(eyeNote)
+  const [status, setStatus] = useState({})
+  useEffect(() => {
+    if (!server) return
+    let timer
+    let stopped = false
+    function refresh() {
+      get('calibration').then((answer) => {
+        if (stopped) return
+        setStatus(answer)
+        if (answer.loading) timer = setTimeout(refresh, 1000)
+      }).catch((error) => eyeNote.set(error.message))
+    }
+    refresh()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [server, result])
+  const start = (kind) => {
+    eyeNote.set('')
+    guide.set(kind)
+  }
   const [cnn, save] = useServerSettings(view ? 'cnn/settings' : null)
   const adjust = (id, title, range, show) => stepper({ id, title, range, show, value: cnn[id], set: (value) => save({ [id]: value }) })
   const neutral = () => post('head/recenter').then(() => setNote('Neutral position set.')).catch((error) => setNote(error.message))
@@ -67,6 +91,15 @@ export function Calibration({ tabs }) {
       hint: !server ? 'Connect the Voxen server to see the picture.' : !view && 'Check the picture and adjust tracking.',
       body: server && view && <EyeCamera />,
       buttons: [{ id: 'view', label: view ? 'Hide camera' : 'Show camera', run: () => setView(!view), disabled: !server }],
+    },
+    server && {
+      id: 'eyeGuide', title: 'Eye camera calibration', wide: true,
+      hint: result || (status.repeat ? 'The model changed or the calibration is damaged. Calibrate again.' : status.saved ? 'Calibration saved on this computer.' : 'Calibrate first. Recording takes about 20 seconds. Then practise each direction.'),
+      body: <p>Repeat after moving the headset. Train the model if practice still fails. On five unseen days, correct directions before and after calibration were 32% to 37%, 42% to 75%, 54% to 69%, 66% to 95% and 29% to 68%. Closed eyes still counted as a direction 6% to 9% of the time on two days and 60% to 64% on two others.</p>,
+      buttons: [
+        { id: 'eyeStart', label: 'Calibrate eye camera', run: () => start('eyeCamera') },
+        ...(status.saved || status.repeat ? [{ id: 'remove', label: 'Remove calibration', run: () => start('remove') }] : []),
+      ],
     },
     ...(cnn ? [
       adjust('stable_window_size', 'Frames to compare', [3, 15, 1]),

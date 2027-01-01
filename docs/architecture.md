@@ -58,6 +58,7 @@ Errors always use a 4xx or 5xx status and `{"detail": "a sentence a person can r
 | `GET`, `POST /api/head/settings` | `{"alpha": 0.5, "threshold": 0.35, "deadzone": 0.2}`: smoothing (1 is none), the tilt in g that starts a direction, and the tilt below which it ends | the same object |
 | `POST /api/head/recenter` | none | `{"x": 0.02, "y": -0.1}`, the new neutral position |
 | `GET`, `POST /api/cnn/settings` | `{"stable_window_size": 3, "min_confidence": 0.5, "low_conf_reset_frames": 3, "stale_timeout_ms": 1000}`: a direction counts if more than half of the last pictures agree | the same object |
+| `GET /api/calibration` | | `{"loading": false, "saved": true, "repeat": false, "target": null}`. The simulator follows the current target. Repeat after changing weights or if the file is damaged. |
 | `GET /api/camera/stream` | | MJPEG stream of the eye camera |
 
 ## WebSockets
@@ -65,7 +66,8 @@ Errors always use a 4xx or 5xx status and `{"detail": "a sentence a person can r
 | Path | Direction | Messages |
 | --- | --- | --- |
 | `/ws/suggest` | both | app sends `{"id": 7, "words": ["I", "need"], "prefix": "", "top_k": 8}`, server answers `{"id": 7, "suggestions": [{"word": "water", "score": 0.4}]}`. `prefix` is the part of the next word typed so far, and only words that start with it come back. `id` returns unchanged, so a late answer can be recognized |
-| `/ws/predict` | to app | `{"name": "LEFT", "label": 1, "confidence": 0.93, "ready": true}` |
+| `/ws/calibration` | both | Send JSON strings CENTER, LEFT, RIGHT, UP, DOWN, CLOSED twice, first to record and then to practise. Wait for `{"done":"CENTER"}` after each step. The last step or a single `"remove"` starts `{"trial":true}`. Send `"keep"` within 30 seconds for `{"kept":true}`. Disconnect to cancel. Errors give `{"detail":"..."}`. |
+| `/ws/predict` | to app | `{"name": "LEFT", "label": 1, "confidence": 0.93, "ready": true}`. CLOSED has label 0 and ready true. |
 | `/ws/head` | to app | `{"command": "LEFT" \| null, "timestamp": 0, "debug": {"x": 0, "y": 0, "z": 0}}` |
 | `/ws/esp32/camera` | from ESP32 | one binary JPEG per message, optionally preceded by `{"t_capture_ms": 0}` |
 | `/ws/esp32/imu` | from ESP32 | `{"x": 0.0, "y": 0.0, "z": 1.0}` in g. Right is `+x`, down is `+y` |

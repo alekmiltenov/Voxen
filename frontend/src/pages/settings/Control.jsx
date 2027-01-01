@@ -17,7 +17,7 @@ const directions = [
 // For every sensor: how its directions select and move.
 function engineCards(name, values) {
   const card = (id) => ({ id, value: values[id], set: (value, save = change) => save({ [name]: { ...settings.get()[name], [id]: value } }) })
-  const short = name === 'eyeCamera' ? 'Closed eyes count as "Down".' : 'A short movement only moves.'
+  const short = name === 'eyeCamera' ? 'Closed eyes can be mistaken for a direction.' : 'A short movement only moves.'
   // Whether a blink is recognized has to be tried first, so the guide does that and then saves it.
   const selectBy = (value) => (value === 'BLINK' ? guide.set('BLINK') : card('selectBy').set(value, tryOut))
   return [

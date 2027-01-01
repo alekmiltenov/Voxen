@@ -2,8 +2,23 @@
 
 A small network looks at one picture from the eye camera and says where the eye points: left, right, up, down or center.
 
-**Every person needs their own recordings.** The pictures in this folder show one eye of one person, and the model that
-comes with Voxen learned from them. For anybody else it is only a starting point.
+## Calibrate first
+
+Open Settings, Calibration and choose Calibrate eye camera. Follow the spoken directions for about 20 seconds.
+Then practise each direction and close your eyes. Try the controls and choose Yes, keep it within 30 seconds.
+Stopping or leaving the guide keeps the old calibration. You can remove it on the same page.
+
+Repeat when you put the headset back on or train a new model. Only the numbers from the pictures stay on this
+computer, in `data/calibration.json`. If practice still fails after checking the picture and adjusting the headset,
+train with your own recordings. The supplied model learned from one person.
+
+On five days the model had never seen, using ten pictures per direction changed the share of correct answers
+from 32% to 37%, 42% to 75%, 54% to 69%, 66% to 95% and 29% to 68%. Even with a separate centre for closed eyes,
+the model mistook them for a direction in 6% to 9% of pictures on two days and 60% to 64% on two others.
+Do not rely on closing your eyes to stop a selection.
+
+To try the guide without a headset, run `python -m backend.simulate` with the server running.
+It follows the guide and uses a dark picture for closed eyes. This cannot test real eyelids.
 
 ## Teach it a new eye
 
@@ -66,7 +81,7 @@ mirrored one has the same camera, light and sitting.
 
 **Down is the weakest direction.** All 33 mistakes come from one of its eight recordings.
 
-**It takes a closed eye for "down"** (95% of 259 older pictures), because it never learned what that is. A quick blink does not
+**Without calibration the network takes a closed eye for "down"** (95% of 259 older pictures), because it never learned what that is. A quick blink does not
 matter, since Voxen waits until several pictures agree. But a slow one, or resting the eyes, moves down. For this reason,
 Voxen selects with "right". Do not change that to "down", or resting the eyes presses whatever has the ring.
 
@@ -97,6 +112,9 @@ Of 2,214 pictures (rows: where the eye looked, columns: what the model said):
   The pictures in `training_data.db` were stored without it, so `train.py` prepares them when it loads them.
 - **The network** has four convolution layers and two dense ones, 3 MB in total. On a laptop without a graphics card it needs
   about 10 milliseconds for a picture.
+- **Calibration** takes the 2048 numbers after the fourth convolution block. Subtract the mean of all calibration
+  pictures, normalize each result and average by direction, including closed eyes. The nearest centre by cosine
+  wins. A closed-eye result clears the movement history and keeps the signal alive.
 - **Training** counts rare directions more, and changes the light in 70% of the pictures: brighter, darker, or lit from one
   side. Shifting, turning, zooming and mirroring them as well helped in three of five tests with other days, but made the
   best of these results much worse (82% instead of 99%), so it is not used.

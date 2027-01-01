@@ -1,11 +1,15 @@
 import asyncio
+import hashlib
+import json
 import logging
 from collections import Counter, deque
 
+import numpy as np
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from backend.store import DATA
 from backend.streams import Sensor, Stream, latest, save
 
 router = APIRouter()
@@ -21,21 +25,25 @@ class Settings(BaseModel):
 
 def load():
     import cv2
-    import numpy as np
 
-    from eye_tracking.model import LABELS, load_model, predict
+    from eye_tracking.model import LABELS, features, load_model, predict_features
 
     cv2.setNumThreads(1)
     model = load_model()
 
+    digest = hashlib.sha256()
+    for tensor in model.state_dict().values():
+        digest.update(tensor.numpy().tobytes())
+
     def infer(jpeg):
         frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         if frame is None:
-            return 0, "NONE", 0
-        label, confidence = predict(model, frame)
-        return label, LABELS[label], confidence
+            return 0, "NONE", 0, None
+        vector = features(model, frame)
+        label, confidence = predict_features(model, vector)
+        return label, LABELS[label], confidence, vector
 
-    return infer
+    return infer, digest.hexdigest()
 
 
 class Camera(Sensor):
@@ -48,6 +56,12 @@ class Camera(Sensor):
         self.generation = 0
         self.low = 0
         self.status = "loading"
+        self.calibration = None
+        self.saved = False
+        self.repeat = False
+        self.recording = False
+        self.target = None
+        self.vectors = Stream()
 
     def reset(self):
         self.generation += 1
@@ -66,6 +80,13 @@ class Camera(Sensor):
         latest(self.frames, (self.generation, data))
 
     def smooth(self, label, name, confidence):
+        if name == "CLOSED":
+            self.history.clear()
+            self.low = 0
+            self.output.publish(
+                dict(NONE, name=name, ready=True, confidence=confidence)
+            )
+            return
         if confidence < self.settings.min_confidence:
             self.low += 1
             if self.low >= self.settings.low_conf_reset_frames:
@@ -92,23 +113,29 @@ class Camera(Sensor):
 
     async def run(self):
         try:
-            infer = await asyncio.to_thread(load)
+            infer, self.weights = await asyncio.to_thread(load)
         except Exception:
             logging.getLogger(__name__).exception("Gaze model unavailable.")
             self.status = "off"
             return
+        self.calibration, self.repeat = read(self.weights)
+        self.saved = self.calibration is not None
         self.status = "ready"
         while True:
             generation, data = await self.frames.get()
             if generation != self.generation:
                 continue
             try:
-                result = await asyncio.to_thread(infer, data)
+                label, name, confidence, vector = await asyncio.to_thread(infer, data)
             except Exception:
                 logging.getLogger(__name__).exception("Could not read the eye picture.")
-                result = 0, "NONE", 0
+                label, name, confidence, vector = 0, "NONE", 0, None
             if generation == self.generation:
-                self.smooth(*result)
+                if vector is not None:
+                    self.vectors.publish(vector)
+                    if self.calibration is not None:
+                        label, name, confidence = classify(self.calibration, vector)
+                self.smooth(label, name, confidence)
 
 
 @router.websocket("/ws/esp32/camera")
@@ -158,3 +185,168 @@ async def update(request: Request, body: Settings):
     state.camera.settings = body
     save(state)
     return body
+
+
+FILE = DATA / "calibration.json"
+NAMES = ("LEFT", "RIGHT", "UP", "DOWN", "CENTER", "CLOSED")
+STEPS = ("CENTER", *NAMES[:4], "CLOSED")
+
+
+def unit(x):
+    return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-8)
+
+
+def fit(samples):
+    mean = np.concatenate(samples).mean(axis=0)
+    centres = [unit(np.asarray(group) - mean).mean(axis=0) for group in samples]
+    return np.vstack([mean, unit(np.stack(centres))])
+
+
+def classify(calibration, vector):
+    scores = calibration[1:] @ unit(vector - calibration[0])
+    best = int(scores.argmax())
+    # Softmax of ten times each cosine. Close matches share the vote.
+    confidence = float(1 / np.exp(10 * (scores - scores[best])).sum())
+    return 0 if NAMES[best] == "CLOSED" else best + 1, NAMES[best], confidence
+
+
+def read(weights):
+    try:
+        if FILE.stat().st_size > 500000:
+            return None, True
+        data = json.loads(FILE.read_text())
+        rows = np.asarray(data["rows"], dtype=np.float32)
+        if (
+            data["weights"] == weights
+            and rows.shape == (7, 2048)
+            and np.isfinite(rows).all()
+            and np.abs(rows).max() < 1e6
+            and np.allclose(np.linalg.norm(rows[1:], axis=1), 1)
+        ):
+            return rows, False
+    except FileNotFoundError:
+        return None, False
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        pass
+    return None, True
+
+
+def write(weights, rows):
+    if rows is None:
+        FILE.unlink(missing_ok=True)
+        return
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    temp = FILE.with_suffix(".tmp")
+    temp.write_text(
+        json.dumps({"weights": weights, "rows": rows.tolist()}, allow_nan=False)
+    )
+    temp.replace(FILE)
+
+
+@router.get("/api/calibration")
+async def status(request: Request):
+    camera = request.app.state.camera
+    return {
+        "loading": camera.status == "loading",
+        "saved": camera.saved,
+        "repeat": camera.repeat,
+        "target": camera.target,
+    }
+
+
+async def step(camera, name, candidate):
+    camera.target = name
+    samples = []
+    hits = 0
+    try:
+        if candidate is None:
+            await asyncio.sleep(2)  # Give the person time to look there.
+        async with asyncio.timeout(1.3 if candidate is None else 8):
+            async for vector in camera.vectors.items():
+                samples.append(vector)
+                if candidate is None:
+                    if len(samples) == 10:
+                        break
+                else:
+                    _, answer, confidence = classify(candidate, vector)
+                    clear = answer == name and (
+                        name == "CLOSED" or confidence >= camera.settings.min_confidence
+                    )
+                    hits = hits + 1 if clear else 0
+                    if hits >= 3:
+                        return samples
+    except TimeoutError:
+        pass
+    finally:
+        camera.target = None
+    if not samples:
+        raise ValueError("No picture from the eye camera. Check the headset.")
+    if candidate is not None:
+        raise ValueError(
+            "Eyes closed was not recognized."
+            if name == "CLOSED"
+            else f"Looking {name.lower()} was not recognized."
+        )
+    return samples
+
+
+@router.websocket("/ws/calibration")
+async def calibrate(ws: WebSocket):
+    await ws.accept()
+    camera = ws.app.state.camera
+    if camera.recording or camera.status != "ready":
+        await ws.send_json({"detail": "The eye camera is busy. Try again."})
+        await ws.close()
+        return
+    camera.recording = True
+    previous = camera.calibration
+    try:
+        async with asyncio.timeout(15):
+            command = await ws.receive_json()
+        candidate = None
+        if command != "remove":
+            owner = camera.owner
+            groups = {}
+            for i, name in enumerate(STEPS * 2):
+                if i:
+                    async with asyncio.timeout(15):
+                        command = await ws.receive_json()
+                if command != name:
+                    raise ValueError("Start calibration again.")
+                samples = await step(camera, name, candidate)
+                if camera.owner is not owner:
+                    raise ValueError("The eye camera changed. Start again.")
+                if i < len(STEPS):
+                    groups[name] = samples
+                    if len(groups) == len(STEPS):
+                        candidate = fit([groups[key] for key in NAMES])
+                if i < 2 * len(STEPS) - 1:
+                    await ws.send_json({"done": name})
+        camera.calibration = candidate
+        camera.reset()
+        try:
+            await ws.send_json({"trial": True})
+            async with asyncio.timeout(30):
+                if await ws.receive_json() == "keep":
+                    write(camera.weights, candidate)
+                    previous = candidate
+                    camera.saved = candidate is not None
+                    camera.repeat = False
+                    await ws.send_json({"kept": True})
+        finally:
+            camera.calibration = previous
+            camera.reset()
+    except TimeoutError:
+        await ws.close()
+    except WebSocketDisconnect:
+        return
+    except (ValueError, OSError) as error:
+        await ws.send_json(
+            {
+                "detail": "Could not save the calibration."
+                if isinstance(error, OSError)
+                else str(error)
+            }
+        )
+    finally:
+        camera.recording = False

@@ -714,3 +714,27 @@ test('denied webcam access cannot trap someone in calibration or confirm blink b
   assert.equal(await page.getAttribute('.header [data-direct]', 'aria-label'), 'Settings. Input: Eyes')
   assert.deepEqual(page.errors, [])
 })
+
+test('eye camera checks all six steps and drops an unanswered trial', async () => {
+  const page = await open('settings/calibration')
+  await page.context().route('**/api/health', (route) => route.fulfill({ json: { gaze: 'ready' } }))
+  await page.context().route('**/api/calibration', (route) => route.fulfill({ json: {} }))
+  const commands = []
+  await page.context().routeWebSocket('**/ws/calibration', (socket) => {
+    socket.onMessage((data) => {
+      commands.push(JSON.parse(data))
+      socket.send(JSON.stringify({ trial: commands.length === 12 }))
+    })
+    socket.onClose(() => commands.push('closed'))
+  })
+  await page.reload()
+  await page.getByText('Calibrate eye camera').click({ timeout: 5000 })
+  const steps = ['CENTER', 'LEFT', 'RIGHT', 'UP', 'DOWN', 'CLOSED']
+  for (let i = 0; i < 40 && commands.length < 12; i++) await page.clock.runFor(1000)
+  assert.deepEqual(commands, [...steps, ...steps])
+  await page.getByText('No, go back').waitFor({ timeout: 3000 })
+  await page.clock.runFor(31000)
+  assert.equal(commands.at(-1), 'closed')
+  assert.equal((await saved(page)).before, '')
+  await page.close()
+})

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Rows } from '../../components/Tile.jsx'
 import { isCalibrated, isClear, measure, names, steps } from '../../input/calibration.js'
+import { eyeNote } from '../../input/eyeCamera.js'
 import { modes } from '../../input/sources.js'
 import { cameraError, centerAgain, centering, guide, live } from '../../input/webcam.js'
 import { useGridNav } from '../../navigation/useGridNav.js'
-import { keep, settings, tryOut, useSettings } from '../../settings.js'
+import { connect } from '../../server.js'
+import { goBack, keep, settings, tryOut, useSettings } from '../../settings.js'
 import { useStore } from '../../store.js'
 import { speak } from '../../talk/speak.js'
 
@@ -140,17 +142,82 @@ async function run(start, show, wait) {
   return true
 }
 
+// The socket owns the trial. Closing it restores the previous calibration, even on a reload.
+function headset(start, show, wait) {
+  const sequence = [...steps, 'CLOSED']
+  let socket
+  let trial = false
+  let finish
+  function stop() {
+    socket.onclose = socket.onmessage = socket.onopen = null
+    socket.close()
+  }
+  function begin() {
+    let index = 0
+    socket = connect('ws/calibration')
+    function next() {
+      const step = sequence[index % sequence.length]
+      const title = index < sequence.length ? `Calibration · ${index + 1} of 6` : 'Practice'
+      show({ title, message: texts.webcam[step] ?? 'Close your eyes', mark: arrows[step] ?? '●', at: step })
+      socket.send(JSON.stringify(step))
+    }
+    async function fail(message) {
+      stop()
+      if (trial) {
+        goBack()
+        return eyeNote.set(message)
+      }
+      show({ title: 'Eye camera', message, isProblem: true })
+      if (await wait(RETRY_MS)) begin()
+      else close()
+    }
+    socket.onopen = () => start === 'remove' ? socket.send('"remove"') : next()
+    socket.onclose = () => fail('The eye camera calibration was not saved. Try again.')
+    socket.onmessage = async (event) => {
+      const answer = JSON.parse(event.data)
+      if (answer.detail) return fail(answer.detail)
+      if (answer.kept) {
+        stop()
+        finish()
+        eyeNote.set(start === 'remove' ? 'Calibration removed.' : 'Calibration saved.')
+      } else if (answer.trial) {
+        trial = true
+        tryOut({ mode: 'eyeCamera' }, stop, (done) => {
+          if (finish) return
+          finish = done
+          if (socket.readyState === WebSocket.OPEN) socket.send('"keep"')
+        })
+        close()
+      } else {
+        index++
+        if (index >= sequence.length) {
+          show({ title: 'Practice', message: index === sequence.length ? 'Open your eyes' : 'Recognized', mark: '✓' })
+          await wait(850)
+        }
+        next()
+      }
+    }
+  }
+  begin()
+  return () => {
+    wait.stop()
+    if (!trial) stop()
+  }
+}
+
 export function Guide({ start }) {
   const { mode } = useSettings()
   const error = useStore(cameraError)
   const [{ title, message, mark, at, isProblem }, show] = useState({})
   const waiting = useRef(null)
-  const text = error || message
+  const eye = start === 'eyeCamera' || start === 'remove'
+  const text = (!eye && error) || message
   const other = mode === 'blink' ? 'switch' : 'blink'
 
   useEffect(() => {
     const { mode, [mode]: before } = settings.get()
     const wait = (waiting.current = createWait())
+    if (eye) return headset(start, show, wait)
     let isDone = false
     centering.set(false)
     run(start, show, wait).then((answer) => {
@@ -164,7 +231,7 @@ export function Guide({ start }) {
       if (!before.points || isCalibrated(before.points)) keep({ [mode]: before })
       centerAgain()
     }
-  }, [start])
+  }, [start, eye])
 
   useEffect(() => {
     if (text) speak(text, () => {})
@@ -177,7 +244,7 @@ export function Guide({ start }) {
   const rows = [[
     { id: 'close', label: 'Stop', run: close },
     isProblem && { id: 'again', label: 'Try again', run: () => waiting.current.finish(true) },
-    isProblem && { id: 'other', label: `${modes[other].label} instead`, run: useOther },
+    isProblem && !eye && { id: 'other', label: `${modes[other].label} instead`, run: useOther },
   ].filter(Boolean)]
   const nav = useGridNav(rows, { onBack: close, isDialog: true })
 
