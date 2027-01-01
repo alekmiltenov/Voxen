@@ -16,16 +16,17 @@ punctuation, repaired apostrophes, and no lines with numbers, names, typos, swea
 
 Measured on 2027-01-01 with 300 random messages from the test part of the same collection, which was not used to choose
 any setting. For each of the 1221 words after the first word of a message, Voxen got the words before it. Counted is how
-often the right word was among the 8 suggestions, for a person Voxen does not know yet.
+often the right word was among the suggestions the person sees, if Voxen does not know that person yet. **Speak** shows 8
+words, and the **Keyboard** shows 4.
 
 57 of these messages are also in `common.txt`, because different people wrote the same. So they are counted apart:
 
-| | Messages | Nothing typed | One letter typed |
-| --- | --- | --- | --- |
-| **New messages** | 243 | **57.3%** | **88.2%** |
-| without the language model, as in the browser | 243 | 51.2% | 81.8% |
-| Messages that are in `common.txt` | 57 | 90.3% | 100% |
-| All of them | 300 | 62.0% | 89.9% |
+| | Messages | Speak | Keyboard, nothing typed | Keyboard, one letter typed |
+| --- | --- | --- | --- | --- |
+| **New messages** | 243 | **57.3%** | 46.1% | **82.7%** |
+| without the language model, as in the browser | 243 | 51.2% | 40.4% | 73.8% |
+| Messages that are in `common.txt` | 57 | 90.3% | 77.7% | 99.4% |
+| All of them | 300 | 62.0% | 50.6% | 85.1% |
 
 Words of a single letter count as right once that letter is typed. People who really use a communication aid may write
 differently from the people who wrote these messages.

@@ -79,15 +79,15 @@ how far a person can look or turn.
 Every word that does not have to be spelled saves many small movements. So Voxen blends three sources: what people
 commonly say with a communication aid, a language model that runs on the computer, and what this person has said before.
 
-How often the wanted word is among the first eight, for someone Voxen does not know yet:
+How often the wanted word is already on the screen, for someone Voxen does not know yet:
 
-| | Voxen suggests the right word |
+| | |
 | --- | --- |
-| before typing anything | **57%** of the time |
-| after typing one letter | **88%** of the time |
+| **Speak**: among the 8 next words | **57%** of the time |
+| **Keyboard**: among the 4 suggestions, after typing one letter | **83%** of the time |
 
-<sub>[Measured](phrases/README.md) on 243 everyday sentences Voxen had never seen. Everyday sentences it knows do better,
-and without the server it is 51% and 82%. It gets better with every sentence the person writes and speaks.</sub>
+<sub>[Measured](phrases/README.md) on 243 everyday sentences Voxen had never seen. Without the server it is 51% and 74%.
+It gets better with every sentence the person writes and speaks.</sub>
 
 ## How it works
 
