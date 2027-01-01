@@ -20,8 +20,9 @@ from 32% to 37%, 42% to 75%, 54% to 69%, 66% to 95% and 29% to 68%. Even with a 
 the model mistook them for a direction in 6% to 9% of pictures on two days and 60% to 64% on two others.
 Do not rely on closing your eyes to stop a selection.
 
-To try the guide without a headset, run `python -m backend.simulate` with the server running.
-It follows the guide and uses a dark picture for closed eyes. This cannot test real eyelids.
+To try the guide without a headset, run `.venv/bin/python -m backend.simulate` while Voxen is running (on Windows:
+`.venv\Scripts\python -m backend.simulate`). It follows the guide and uses a dark picture for closed eyes. This cannot
+test real eyelids.
 
 ## Teach it a new eye
 

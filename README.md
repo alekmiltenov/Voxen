@@ -46,8 +46,8 @@ No special hardware is needed: use the arrow keys and Enter, or choose another w
 | **Resting pointer** | a head mouse or eye mouse | rest on a tile |
 | **Arrow keys** | a keyboard | move and pick |
 
-Hold times, speed and sensitivity can be set for each of them, and a guided calibration finds out how far a person can
-look or turn.
+Each of them can be adjusted, for example how long to look or how fast the rows light up. A guided calibration finds out
+how far a person can look or turn.
 
 ## What it does
 
@@ -88,7 +88,7 @@ How often the wanted word is among the first eight, for someone Voxen does not k
 
 <sub>Measured on 300 sentences (1221 words) that were not used for anything else, from a
 [public collection](phrases/README.md) of everyday messages. Without the server the built-in words reach 57% and 84%.
-It gets better with every sentence the person speaks.</sub>
+It gets better with every sentence the person writes and speaks.</sub>
 
 ## How it works
 
@@ -104,11 +104,15 @@ server adds the headset, better suggestions and memory. [Architecture](docs/arch
 A thumb-sized [XIAO ESP32S3 Sense](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/) with a camera, an MPU6050 motion sensor and four wires.
 [The guide](firmware/README.md) covers wiring, flashing and what to do when nothing arrives.
 
-Everyone's eyes are different, and the camera never sits twice in the same place. So whenever the headset is put on, a
-spoken guide asks the person to look in every direction. That takes about 20 seconds. If it is not enough,
-[train the gaze model](eye_tracking/README.md) with your own pictures.
+Everyone's eyes are different, and the camera never sits twice in the same place. So each time the headset is put on, a
+helper opens **Settings**, **Calibration** and picks **Calibrate eye camera**. A spoken guide then asks the person to look in
+every direction. If that is not enough, [train the gaze model](eye_tracking/README.md) with your own pictures.
 
-No headset at hand? `python -m backend.simulate` plays both sensors.
+No headset at hand? While Voxen is running, this plays both sensors:
+
+```bash
+.venv/bin/python -m backend.simulate        # on Windows: .venv\Scripts\python -m backend.simulate
+```
 
 ## Private by default
 

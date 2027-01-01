@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { env, platform } from 'node:process'
@@ -26,16 +26,17 @@ async function address(server) {
 
 test('Speak, Keyboard, the headset and the alarm with a local server', async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'voxen-'))
-  const database = join(folder, 'words.db')
+  // A copy, so that the check neither reads nor changes the words, settings and calibration of this computer.
+  for (const part of ['backend', 'eye_tracking', 'phrases', 'frontend/dist']) await cp(join('..', part), join(folder, part), { recursive: true })
   const children = []
   function start(...args) {
     const child = spawn(python, ['-m', ...args], {
-      cwd: '..',
+      cwd: folder,
       env: {
         PATH: env.PATH, SystemRoot: env.SystemRoot, TEMP: folder, TMP: folder, HOME: folder,
         PYTHON_DOTENV_DISABLED: '1', HF_HUB_OFFLINE: '1', HF_HOME: folder,
         ACCOUNT_SID: '', AUTH_TOKEN: '', MESSAGING_SERVICE_SID: '', EMERGENCY_PHONE: '',
-        GROQ_API_KEY: '', MONGO_URI: '', VOXEN_ALLOW_LAN: '', VOXEN_DB: database,
+        GROQ_API_KEY: '', MONGO_URI: '', VOXEN_ALLOW_LAN: '', VOXEN_DB: '',
       },
     })
     children.unshift(child)
@@ -89,7 +90,7 @@ test('Speak, Keyboard, the headset and the alarm with a local server', async (t)
   assert.deepEqual((await get('vocab/starters')).starters[0], { word: 'zinnia', count: 1 })
   execFileSync(python, ['-c', `import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
-    assert db.execute("SELECT count FROM counts WHERE kind='starter_words' AND word='zinnia'").fetchone() == (1,)`, database])
+    assert db.execute("SELECT count FROM counts WHERE kind='starter_words' AND word='zinnia'").fetchone() == (1,)`, join(folder, 'data', 'voxen.db')])
 
   // Only the server remembers the sentence now.
   await page.goto(url + '/#/')
