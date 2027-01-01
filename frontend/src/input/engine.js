@@ -16,11 +16,11 @@ export function createEngine(options) {
   let clock = 0 // the time that counts
   let last // when the last sample came
   let seen = 'NONE' // what the sensor says
-  let seenAt // since when
   let steadyAt = 0 // when that starts to count
   let held = 'NONE' // the direction that counts
   let heldAt = 0
-  let begunAt // when the movement was begun that a selection belongs to. For the middle, that is the one before it
+  let leftAt // when the middle was left. A lost signal or a blink on the way does not begin a movement anew
+  let begunAt // the same for the movement that a selection belongs to. For the middle, that is the one before it
   let used = 'NONE' // had its effect, and has to be released before the next one
   let moved = false // resting in the middle selects only after a movement
   let movedAt = 0
@@ -60,7 +60,7 @@ export function createEngine(options) {
       const command = releasedEarly ? move(time) : null
       held = seen
       heldAt = steadyAt
-      if (held !== 'CENTER') begunAt = seenAt
+      if (held !== 'CENTER') begunAt = leftAt
       if (held !== used) used = 'NONE'
       progress = 0
       if (command) return command
@@ -79,7 +79,8 @@ export function createEngine(options) {
   function sample(direction, time) {
     clock += Math.min(time - (last ?? time), LONGEST_GAP_MS)
     last = time
-    if (direction !== seen) seenAt = time
+    if (direction === 'CENTER' && held === 'CENTER') leftAt = undefined
+    else if (direction !== 'CENTER' && direction !== 'NONE') leftAt ??= time
     return { command: next(direction, clock), progress, begunAt }
   }
   // For a new screen: what is seen since before was not meant for it, and has to be released first.

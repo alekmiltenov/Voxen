@@ -260,6 +260,18 @@ describe('a resting pointer selects nothing behind an alert that comes up', () =
     assert.equal(await page.evaluate(() => location.hash), '#/')
   })
 
+  test('a finger that is down closes it neither, also if the question goes away meanwhile', async () => {
+    const page = await openWithAlert('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.clock.runFor(29000)
+    await page.fail()
+    const close = page.getByRole('button', { name: 'Close' })
+    const { x, y } = await close.boundingBox()
+    await touch(page, x + 20, y + 20, 2000, () => {})
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+    assert.equal(await close.count(), 1)
+  })
+
   test('in a question', async () => {
     const page = await openWithAlert('settings/control', { mode: 'head' })
     await page.getByRole('button', { name: 'Input: Touch' }).click()

@@ -107,6 +107,10 @@ test('changing a setting while the direction is held is not a new movement', () 
 test('a selection says when it was begun', () => {
   assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'RIGHT 600', 'DOWN 40', 'RIGHT 600'), ['SELECT 200'])
   assert.deepEqual(play({ showBegin: true, selectBy: 'CENTER' }, 'CENTER 200', 'LEFT 300', 'CENTER 1200'), ['LEFT 200', 'SELECT 200'])
+  // A lost signal or a slow blink, which looks like "down", does not begin it anew. Only the middle does.
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'NONE 40', 'RIGHT 1200'), ['SELECT 200'])
+  assert.equal(play({ showBegin: true }, 'CENTER 200', 'RIGHT 300', 'DOWN 300', 'RIGHT 1200').at(-1), 'SELECT 200')
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'DOWN 40', 'CENTER 200', 'RIGHT 1200'), ['SELECT 440'])
 })
 
 test('what was held when another screen opened has to be released first', () => {

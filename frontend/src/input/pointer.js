@@ -58,7 +58,6 @@ export function listenToSwitch(press) {
 export function watchPointer(act, showProgress, showRing, onUse) {
   const hasMoved = createMovement()
   let tile = null
-  let place = [0, 0] // of the pointer
   let done = null // where it was selected last: the pointer has to leave this place first
   let frame
   let isFinger = false
@@ -71,7 +70,9 @@ export function watchPointer(act, showProgress, showRing, onUse) {
   }
 
   function rest(since, before = since, rested = 0) {
-    if (!tile.contains(document.elementFromPoint(...place))) return leave() // another screen has opened, maybe on top
+    // Another screen has opened, maybe on top. Not where the pointer is: the focus can scroll the tile away from there.
+    const { left, right, top, bottom } = tile.getBoundingClientRect()
+    if (!tile.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) return leave()
     const now = performance.now()
     rested += Math.min(now - before, LONGEST_GAP_MS)
     const progress = Math.min(rested / settings.get().restMs, 1)
@@ -92,7 +93,6 @@ export function watchPointer(act, showProgress, showRing, onUse) {
       noticeUse(event)
       if (!settings.get().rest || event.pointerType !== 'mouse') return
       const { clientX: x, clientY: y } = event
-      place = [x, y]
       if (done && x >= done.left && x <= done.right && y >= done.top && y <= done.bottom) return
       done = null
       const next = event.target.closest('button:not(:disabled)')
