@@ -40,7 +40,7 @@ class Head(Sensor):
     def reset(self):
         self.samples.clear()
         self.filtered = None
-        self.command = None
+        self.command = "NONE"  # nobody knows how the head is held now
         self.publish(0, 0, 0)
 
     def publish(self, x, y, z):

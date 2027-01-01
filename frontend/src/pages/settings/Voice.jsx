@@ -14,7 +14,7 @@ export function Voice({ tabs }) {
   useEffect(() => subscribeVoices(() => setVoices(listVoices())), [])
 
   const options = [
-    { id: '', label: 'Automatic (English)', local: true },
+    { id: '', label: 'Automatic (English)', local: !!voices[0]?.localService },
     ...voices.map((v) => ({
       id: voiceId(v),
       label: `${v.name} (${v.lang})${v.localService ? '' : ' · online'}`,

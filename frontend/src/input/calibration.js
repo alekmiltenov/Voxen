@@ -94,7 +94,7 @@ export function createBlink() {
     wasOpen = false
     shutAt = undefined
   }
-  return (eyes, time, lids) => {
+  function check(eyes, time, lids) {
     if (!eyes || time - last > 200) forget()
     last = time
     if (!eyes) return false
@@ -112,4 +112,6 @@ export function createBlink() {
     shutAt = undefined
     return duration >= 300 && duration <= 1500 ? duration : false
   }
+  check.isPending = () => shutAt !== undefined && last - shutAt < 1500
+  return check
 }

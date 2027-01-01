@@ -1,9 +1,12 @@
+import { TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Rows } from '../../components/Tile.jsx'
+import { alarm } from '../../emergency/alarm.js'
 import { isCalibrated, isClear, measure, names, steps } from '../../input/calibration.js'
 import { eyeNote } from '../../input/eyeCamera.js'
+import { isMeantFor } from '../../input/input.js'
 import { modes } from '../../input/sources.js'
-import { cameraError, centerAgain, centering, guide, live } from '../../input/webcam.js'
+import { cameraError, centerAgain, centering, guide, live, quiet } from '../../input/webcam.js'
 import { useGridNav } from '../../navigation/useGridNav.js'
 import { connect } from '../../server.js'
 import { goBack, keep, settings, tryOut, useSettings } from '../../settings.js'
@@ -130,11 +133,18 @@ async function run(start, show, wait) {
 
   show({ title: 'Webcam', message: 'Face the camera' })
   if (!live.get() && !(await wait(FACE_MS, (point) => point))) return false
+  const canControl = !before.points || isCalibrated(before.points)
   for (;;) {
     const problem = (await record()) ?? (await practise())
     if (!problem) break
-    show({ title: 'Calibration', message: problem, isProblem: true })
-    if (!(await wait(RETRY_MS))) return false // nobody chose "Try again"
+    if (canControl) {
+      if (settings.get()[mode] !== before) keep({ [mode]: before })
+      quiet(false)
+    }
+    show({ title: 'Calibration', message: problem, isProblem: true, problemAt: performance.now() })
+    const retry = await wait(RETRY_MS)
+    quiet(true)
+    if (!retry) return false // nobody chose "Try again"
   }
   if (start === 'BLINK') save({ selectBy: 'BLINK' })
   show({ title: 'Practice', message: 'Everything was recognized' })
@@ -153,6 +163,7 @@ function headset(start, show, wait) {
     socket.close()
   }
   function begin() {
+    quiet(true)
     let index = 0
     socket = connect('ws/calibration')
     function next() {
@@ -167,7 +178,8 @@ function headset(start, show, wait) {
         goBack()
         return eyeNote.set(message)
       }
-      show({ title: 'Eye camera', message, isProblem: true })
+      quiet(false)
+      show({ title: 'Eye camera', message, isProblem: true, problemAt: performance.now() })
       if (await wait(RETRY_MS)) begin()
       else close()
     }
@@ -208,7 +220,7 @@ function headset(start, show, wait) {
 export function Guide({ start }) {
   const { mode } = useSettings()
   const error = useStore(cameraError)
-  const [{ title, message, mark, at, isProblem }, show] = useState({})
+  const [{ title, message, mark, at, isProblem, problemAt }, show] = useState({})
   const waiting = useRef(null)
   const eye = start === 'eyeCamera' || start === 'remove'
   const text = (!eye && error) || message
@@ -219,6 +231,7 @@ export function Guide({ start }) {
     const wait = (waiting.current = createWait())
     if (eye) return headset(start, show, wait)
     let isDone = false
+    quiet(true)
     centering.set(false)
     run(start, show, wait).then((answer) => {
       isDone = answer
@@ -226,6 +239,7 @@ export function Guide({ start }) {
     })
     return () => {
       wait.stop()
+      quiet(false)
       if (isDone) return
       // What worked before works again. Who had nothing yet keeps what was recorded.
       if (!before.points || isCalibrated(before.points)) keep({ [mode]: before })
@@ -237,16 +251,18 @@ export function Guide({ start }) {
     if (text) speak(text, () => {})
   }, [text])
 
+  const answer = (act) => () => (!problemAt || isMeantFor(problemAt)) && act()
   function useOther() {
     close()
     tryOut({ mode: other })
   }
   const rows = [[
-    { id: 'close', label: 'Stop', run: close },
-    isProblem && { id: 'again', label: 'Try again', run: () => waiting.current.finish(true) },
-    isProblem && !eye && { id: 'other', label: `${modes[other].label} instead`, run: useOther },
+    { id: 'close', label: 'Stop', run: answer(close) },
+    isProblem && { id: 'again', label: 'Try again', run: answer(() => waiting.current.finish(true)) },
+    isProblem && !eye && { id: 'other', label: `${modes[other].label} instead`, run: answer(useOther) },
+    { id: 'help', label: 'Help', icon: TriangleAlert, tone: 'danger', run: alarm.start },
   ].filter(Boolean)]
-  const nav = useGridNav(rows, { onBack: close, isDialog: true })
+  const nav = useGridNav(rows, { onBack: answer(close), isDialog: true })
 
   return (
     <div className="large-text guide" role="dialog" aria-modal="true" aria-label="Calibration" data-direct>

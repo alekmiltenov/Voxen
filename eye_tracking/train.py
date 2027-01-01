@@ -41,6 +41,7 @@ BATCH_SIZE = 64
 LR = 1.5e-3
 WEIGHT_DECAY = 1e-4
 SEED = 42
+SHIPPED_ONLY = "--shipped trains only the model that comes with Voxen. Your own recordings are not used."
 
 
 def _parse_ts(ts: str | None) -> datetime | None:
@@ -323,8 +324,8 @@ def train(*, shipped: bool = False) -> dict:
     )
     if not shipped and not USER_DB.exists():
         raise SystemExit(f"{notice} Pass --shipped to go on.")
-    if not USER_DB.exists():
-        print(notice, flush=True)
+    if shipped:
+        print(SHIPPED_ONLY if USER_DB.exists() else notice, flush=True)
 
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     cv2.setNumThreads(1)
@@ -357,12 +358,13 @@ def train(*, shipped: bool = False) -> dict:
     final_model = fit_model(imgs, labels, np.arange(len(labels)), epochs=EPOCHS, seed=SEED)
     path = OWN_MODEL_PATH if own.any() else MODEL_PATH
     torch.save(final_model.state_dict(), path)
-    print(f"Saved weights to {path}. Voxen uses them after its next start.", flush=True)
-    if not own.any():
-        print(
-            notice if not USER_DB.exists() else "Trained only the model that comes with Voxen (--shipped).",
-            flush=True,
-        )
+    print(f"Saved weights to {path}.", flush=True)
+    if path == MODEL_PATH and OWN_MODEL_PATH.exists():
+        print(f"Voxen goes on using your own model, {OWN_MODEL_PATH}.", flush=True)
+    else:
+        print("Voxen uses them after its next start.", flush=True)
+    if shipped:
+        print(SHIPPED_ONLY if USER_DB.exists() else notice, flush=True)
     return metrics
 
 

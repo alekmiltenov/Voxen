@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
+import { createBlink } from '../input/calibration.js'
 import { isMeantFor } from '../input/input.js'
 import { createAlarm, requestSms } from './alarm.js'
 
@@ -15,8 +16,11 @@ function begin(t, answers = [sent], isSelecting = () => false) {
   let requests = 0
   const alarm = createAlarm({ requestSms: async () => answers[requests++], isSelecting, isMeantFor: (shownAt) => isMeantFor(shownAt, begunAt ?? Date.now()) })
   alarm.start()
+  const { id } = alarm.get()
+  assert.ok(id)
   return {
     alarm,
+    id,
     select: (time) => (begunAt = time),
     requests: () => requests,
     async pass(ms) {
@@ -30,8 +34,8 @@ function begin(t, answers = [sent], isSelecting = () => false) {
 
 test('Cancel works for five seconds, and then nothing is sent', async (t) => {
   for (const seconds of [1, 3, 5.9]) {
-    const { alarm, requests, pass } = begin(t)
-    assert.deepEqual(alarm.get(), { step: 'countdown', left: 5, isLoud: true })
+    const { alarm, id, requests, pass } = begin(t)
+    assert.deepEqual(alarm.get(), { id, step: 'countdown', left: 5, isLoud: true })
     await pass(seconds * 1000)
     alarm.close()
     assert.equal(alarm.get(), null)
@@ -66,11 +70,11 @@ test('a selection that began right after a change does not count', async (t) => 
 })
 
 test('the SMS is requested once, and the result stays until somebody closes it', async (t) => {
-  const { alarm, requests, pass } = begin(t)
+  const { alarm, id, requests, pass } = begin(t)
   await pass(5900)
   assert.deepEqual([alarm.get().left, requests()], [1, 0])
   await pass(100)
-  assert.deepEqual(alarm.get(), { step: 'done', isLoud: true, ...sent })
+  assert.deepEqual(alarm.get(), { id, step: 'done', isLoud: true, ...sent })
   await pass(3600000)
   assert.deepEqual([alarm.get().step, requests()], ['done', 1])
   alarm.close()
@@ -78,27 +82,27 @@ test('the SMS is requested once, and the result stays until somebody closes it',
 })
 
 test('nobody can leave before the answer, and a failure can be tried again', async (t) => {
-  const { alarm, requests, pass } = begin(t, [failed, new Promise(() => {})])
+  const { alarm, id, requests, pass } = begin(t, [failed, new Promise(() => {})])
   await pass(6000)
-  assert.deepEqual(alarm.get(), { step: 'done', isLoud: true, ...failed })
+  assert.deepEqual(alarm.get(), { id, step: 'done', isLoud: true, ...failed })
   await pass(1000)
   alarm.tryAgain()
   await pass(5000)
-  assert.deepEqual([alarm.get(), requests()], [{ step: 'sending', isLoud: true }, 2])
+  assert.deepEqual([alarm.get(), requests()], [{ id, step: 'sending', isLoud: true }, 2])
   alarm.close()
   alarm.tryAgain()
   assert.deepEqual([alarm.get().step, requests()], ['sending', 2])
 })
 
 test('the siren goes on until it is stopped, also through the next steps', async (t) => {
-  const { alarm, pass } = begin(t, [failed, failed])
+  const { alarm, id, pass } = begin(t, [failed, failed])
   await pass(8000)
   alarm.toggleSiren()
   assert.equal(alarm.get().isLoud, false)
   await pass(1000)
   alarm.tryAgain()
   await pass(1000)
-  assert.deepEqual(alarm.get(), { step: 'done', isLoud: false, ...failed })
+  assert.deepEqual(alarm.get(), { id, step: 'done', isLoud: false, ...failed })
 })
 
 test('whoever began to select Cancel in time may finish', async (t) => {
@@ -110,6 +114,40 @@ test('whoever began to select Cancel in time may finish', async (t) => {
   assert.equal(requests(), 0)
   alarm.close()
   assert.equal(alarm.get(), null)
+})
+
+test('a blink begun before the countdown ends may finish Cancel, but resting eyes cannot hold it forever', async (t) => {
+  const lids = { open: 0, shut: 1 }
+  const open = { left: 0, right: 0 }
+  const shut = { left: 1, right: 1 }
+  const blink = createBlink()
+  const { alarm, requests, pass, select } = begin(t, [sent], () => blink.isPending())
+  blink(open, 5700, lids)
+  await pass(5800)
+  blink(shut, 5800, lids)
+  for (let time = 5900; time <= 6300; time += 100) {
+    await pass(100)
+    blink(shut, time, lids)
+  }
+  assert.equal(requests(), 0)
+  const duration = blink(open, 6400, lids)
+  assert.equal(duration, 600)
+  select(6400 - duration)
+  alarm.close()
+  assert.equal(alarm.get(), null)
+  assert.equal(requests(), 0)
+  t.mock.timers.reset()
+
+  // Eyes closed longer than 1500 ms can no longer become a valid blink, so the SMS goes out.
+  const rest = createBlink()
+  const second = begin(t, [sent], () => rest.isPending())
+  rest(open, 5700, lids)
+  await second.pass(5800)
+  for (let time = 5800; time <= 7500; time += 100) {
+    rest(shut, time, lids)
+    await second.pass(100)
+  }
+  assert.equal(second.requests(), 1)
 })
 
 test('a signal that never rests cannot keep the SMS from going out', async (t) => {
@@ -137,15 +175,48 @@ test('after a reload nothing starts, and nothing false is said', async (t) => {
   const reload = () => createAlarm({}).get()
   assert.equal(reload(), null)
 
-  const { alarm, pass } = begin(t)
+  const { alarm, id, pass } = begin(t)
   assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'SMS was NOT sent', undefined])
   saved = JSON.stringify({ step: 'sending', isLoud: true })
   assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'Nobody knows whether the SMS went out', undefined])
   await pass(6000)
-  assert.deepEqual(reload(), { step: 'done', isLoud: false, ...sent })
+  assert.deepEqual(reload(), { id, step: 'done', isLoud: false, ...sent })
   await pass(1000)
   alarm.close()
   assert.equal(reload(), null)
+})
+
+test('a restored alarm cannot be pressed within its first second', async (t) => {
+  let saved = JSON.stringify({ step: 'countdown', isLoud: true })
+  const value = { getItem: () => saved, setItem: (_, text) => (saved = text) }
+  Object.defineProperty(globalThis, 'sessionStorage', { value, configurable: true })
+  t.after(() => delete globalThis.sessionStorage)
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  t.mock.method(performance, 'now', () => Date.now())
+  let requests = 0
+  const restored = createAlarm({
+    requestSms: async () => (requests++, sent),
+    isSelecting: () => false,
+    isMeantFor: (shownAt) => isMeantFor(shownAt, Date.now()),
+  })
+  t.mock.timers.tick(900)
+  restored.tryAgain()
+  assert.equal(requests, 0)
+  t.mock.timers.tick(200)
+  restored.tryAgain()
+  await setImmediate()
+  assert.equal(requests, 1)
+})
+
+test('damaged saved alarm data becomes nothing', (t) => {
+  let saved = null
+  const value = { getItem: () => saved, setItem: (_, text) => (saved = text) }
+  Object.defineProperty(globalThis, 'sessionStorage', { value, configurable: true })
+  t.after(() => delete globalThis.sessionStorage)
+  for (const item of [{}, 123, { step: 'unknown' }, { step: 'done' }, { step: 'done', text: 123 }, { step: 'done', text: 'ok', why: 123 }]) {
+    saved = JSON.stringify(item)
+    assert.equal(createAlarm({}).get(), null, saved)
+  }
 })
 
 test('only a clear answer counts', async (t) => {
@@ -176,4 +247,15 @@ test('only a clear answer counts', async (t) => {
     assert.equal((await requestSms()).text, NOT_SENT)
     assert.equal(asked, 'api/health', 'and certainly not, because nobody was asked')
   }
+})
+
+test('an alarm goes on in a browser that refuses locks', async (t) => {
+  const locks = { request: async () => { throw new DOMException('', 'SecurityError') } }
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true })
+  t.after(() => Object.defineProperty(globalThis, 'navigator', before))
+  const { alarm, requests, pass } = begin(t)
+  await pass(8000)
+  assert.equal(requests(), 1)
+  assert.equal(alarm.get().text, 'SMS delivered')
 })

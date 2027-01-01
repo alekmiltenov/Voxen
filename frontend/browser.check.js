@@ -3,6 +3,7 @@
 /* global buttons, nameOf */
 
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { after, describe, test } from 'node:test'
 import axe from 'axe-core'
 import { chromium } from 'playwright-core'
@@ -71,12 +72,13 @@ const missed = (page, reached) =>
 async function wearHeadset(page) {
   const address = page.url()
   await page.goto('about:blank') // nothing that was asked before gets an answer now
+  let socket // the newest one
   let connect
   const connected = new Promise((resolve) => (connect = resolve))
-  await page.context().routeWebSocket(/ws\/head/, connect)
+  await page.context().routeWebSocket(/ws\/head/, (opened) => connect((socket = opened)))
   await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
   await page.goto(address)
-  const socket = await connected
+  await connected
   return async (command, ms) => {
     for (let passed = 0; passed < ms; passed += 50) {
       socket.send(JSON.stringify({ command }))
@@ -235,8 +237,8 @@ describe('the alarm', { concurrency: true }, () => {
     'a double click': (page, emergency) => emergency.dblclick(),
     'a pointer that rests and drifts': async (page, emergency) => {
       const { x, y, width } = await emergency.boundingBox()
+      await page.mouse.move(5, 5)
       await page.mouse.move(x + width - 5, y + 40)
-      await page.mouse.move(x + width - 4, y + 40)
       await page.clock.runFor(1600)
       await page.mouse.move(x + width + 10, y + 40)
     },
@@ -309,6 +311,46 @@ describe('the alarm', { concurrency: true }, () => {
     assert.equal(requests.length, 1)
   })
 
+  test('a copied tab shows nothing while the first is open, and restores after it closes', async () => {
+    async function duplicate(context, saved) {
+      const copy = await context.newPage()
+      copy.errors = []
+      copy.on('pageerror', (error) => copy.errors.push(error.message))
+      await copy.addInitScript((text) => sessionStorage.setItem('voxen-alarm', text), saved)
+      await copy.clock.install()
+      await copy.goto(server.resolvedUrls.local[0] + '#/')
+      await copy.locator('[data-here] >> visible=true').first().waitFor()
+      await copy.clock.pauseAt(await copy.evaluate(() => Date.now()))
+      return copy
+    }
+
+    const page = await open('')
+    const requests = await withServer(page, (route) => route.fulfill({ json: { message: 'SMS delivered' } }))
+    await tile(page, 'Emergency').click()
+    await page.clock.runFor(500)
+    const saved = await page.evaluate(() => sessionStorage.getItem('voxen-alarm'))
+
+    // While the first tab is still open, the copy cannot press Try again and clears its alarm.
+    const copy = await duplicate(page.context(), saved)
+    if (await tile(copy, 'Try again').count()) await tile(copy, 'Try again').click()
+    await copy.clock.runFor(1000)
+    assert.equal(await copy.locator('.alarm').count(), 0)
+    await page.clock.runFor(7000)
+    await page.getByText('SMS delivered').waitFor()
+    assert.equal(requests.length, 1)
+    assert.deepEqual(copy.errors, [])
+
+    // After the first tab is closed, a tab with the saved alarm still says what is known.
+    const second = await open('SMS in 5 s')
+    const savedSecond = await second.evaluate(() => sessionStorage.getItem('voxen-alarm'))
+    const context = second.context()
+    await second.close()
+    const restored = await duplicate(context, savedSecond)
+    await restored.clock.runFor(2000)
+    await restored.getByText('SMS was NOT sent').waitFor()
+    assert.deepEqual(restored.errors, [])
+  })
+
   test('the address alone only asks', async () => {
     const page = await open('emergency')
     await page.clock.runFor(60000)
@@ -325,14 +367,28 @@ describe('the alarm', { concurrency: true }, () => {
       window.AudioContext = class extends Loud { constructor() { super(); this.suspend() } }
     })
     await tile(page, 'Emergency').click()
-    await page.clock.runFor(1000)
+    await page.clock.runFor(7000)
+    await page.getByText('SMS was NOT sent').waitFor()
     await page.getByText('The browser stays silent until the first click or key').waitFor()
+    assert.doesNotMatch(await news(page), /the siren keeps going/)
     await page.mouse.click(5, 5)
     await page.waitForFunction(() => window.siren.state === 'running')
     await page.clock.runFor(8000)
     await page.getByText('This browser has no voice').waitFor()
+    assert.match(await news(page), /Call for help out loud, the siren keeps going/)
     assert.match(await news(page), /SMS was NOT sent/)
     assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('without a siren it does not claim the siren keeps going', async () => {
+    const page = await open('')
+    await page.evaluate(() => {
+      window.AudioContext = class { constructor() { throw new Error('blocked') } }
+    })
+    await tile(page, 'Emergency').click()
+    await page.clock.runFor(7000)
+    await page.getByText('This browser has no siren').waitFor()
+    assert.doesNotMatch(await news(page), /the siren keeps going/)
   })
 })
 
@@ -389,8 +445,8 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   await page.keyboard.press('Enter')
   await close.tap()
   await page.keyboard.down('Escape')
+  await page.mouse.move(5, 5)
   await page.mouse.move(x + 20, y + 20)
-  await page.mouse.move(x + 21, y + 20)
   await page.clock.runFor(900)
   await touch(page, x + 20, y + 20, 500, () => page.keyboard.press('Enter'))
   await page.clock.runFor(3000)
@@ -398,6 +454,126 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   assert.equal(await close.count(), 1)
   await page.keyboard.press('Enter')
   await close.waitFor({ state: 'detached', timeout: 2000 })
+})
+
+test('a pointer that comes over the round corner of a tile selects it', async () => {
+  const page = await open('', { rest: true })
+  const { x, y } = await page.getByRole('button', { name: 'Phrases' }).boundingBox()
+  await page.mouse.move(5, 5)
+  await page.mouse.move(x + 2, y + 2)
+  await page.mouse.move(x + 40, y + 40)
+  await page.clock.runFor(3000)
+  assert.equal(await page.evaluate(() => location.hash), '#/phrases')
+})
+
+test('scrolling ends the rest of a pointer, because the tile moves away', async () => {
+  const page = await open('settings/control', { rest: true }, sizes.small)
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).hover()
+  await page.clock.runFor(300)
+  await page.mouse.wheel(0, 150)
+  await page.waitForFunction(() => scrollY > 0)
+  await page.clock.runFor(3000)
+  assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+})
+
+describe('what was there before a sentence that nobody could hear does not close it', () => {
+  // The browser refuses to say it when the test calls page.refuse().
+  async function openWithSentence(screen, settings, prepare = () => {}) {
+    const page = await open('speak', { rest: true, ...settings })
+    await prepare(page)
+    await page.evaluate(() => (speechSynthesis.speak = (words) => (window.refuse = () => words.onerror({ error: 'not-allowed' }))))
+    for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
+    page.refuse = async () => {
+      await page.evaluate(() => window.refuse())
+      await dialog(page, 'I need')
+    }
+    await page.evaluate((screen) => (location.hash = `#/${screen}`), screen)
+    return page
+  }
+
+  test('a finger, also if the question goes away meanwhile', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.clock.runFor(29000)
+    await page.refuse()
+    const close = page.getByRole('button', { name: 'Close' })
+    const { x, y } = await close.boundingBox()
+    await touch(page, x + 20, y + 20, 2000, () => {})
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+    assert.equal(await close.count(), 1)
+  })
+
+  test('a pointer that only trembles', async () => {
+    const page = await openWithSentence('')
+    await page.mouse.move(5, 5)
+    await page.mouse.move(500, 690) // where "Close" comes up
+    await page.refuse()
+    const box = await page.getByRole('button', { name: 'Close' }).boundingBox()
+    assert.ok(box.x < 500 && box.x + box.width > 510 && box.y < 690 && box.y + box.height > 690)
+    await page.clock.runFor(2000)
+    for (const x of [501, 502, 501]) {
+      await page.mouse.move(x, 690)
+      await page.clock.runFor(2000)
+      await page.touchscreen.tap(700, 100) // a helper who touches the text
+    }
+    assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('closing it with a double tap keeps nothing that was being tried', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.mouse.move(6, 6)
+    await page.mouse.move(5, 5)
+    await page.getByRole('button', { name: 'Yes, keep it' }).waitFor({ timeout: 2000 })
+    await page.refuse()
+    await page.clock.runFor(1100)
+    const { x, y } = await page.getByRole('button', { name: 'Close' }).boundingBox()
+    await page.touchscreen.tap(x + 60, y + 40)
+    await page.touchscreen.tap(x + 60, y + 40)
+    await page.locator('.large-text', { hasText: 'I need' }).waitFor({ state: 'detached', timeout: 2000 })
+    const { mode, before } = await page.evaluate(() => JSON.parse(localStorage.voxen))
+    assert.ok(mode === 'head' || before)
+  })
+
+  test('a tilt, also if the head is back in use only now', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' }, async (page) => (page.hold = await wearHeadset(page)))
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.clock.runFor(28000)
+    await page.refuse()
+    await page.hold('RIGHT', 6000)
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+    assert.equal(await page.locator('.large-text').count(), 1)
+    await page.hold('CENTER', 300)
+    await page.hold('RIGHT', 1500)
+    assert.equal(await page.locator('.large-text').count(), 0)
+  })
+
+  test('a tilt that began while the headset was lost', async () => {
+    const page = await openWithSentence('', { mode: 'head' }, async (page) => (page.hold = await wearHeadset(page)))
+    await page.hold('CENTER', 300)
+    await page.refuse()
+    await page.hold('CENTER', 100)
+    await page.clock.runFor(1000) // then the server says that the sensor is lost
+    await page.hold('NONE', 50)
+    await page.clock.runFor(1000)
+    await page.hold('RIGHT', 3000)
+    assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('a pointer that rests in a question', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.mouse.move(6, 6)
+    await page.mouse.move(5, 5)
+    await page.getByRole('button', { name: 'Yes, keep it' }).hover()
+    await page.clock.runFor(500)
+    await page.refuse()
+    await page.clock.runFor(3000)
+    await page.keyboard.press('Escape')
+    await page.locator('.large-text', { hasText: 'I need' }).waitFor({ state: 'detached', timeout: 2000 })
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 1)
+  })
 })
 
 test('a sentence that the browser refuses to say is shown large', async () => {
@@ -491,6 +667,22 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     await hold('LEFT', 300)
     await hold('CENTER', 4000)
     assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+  })
+
+  test('every change has to show again that it works', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    const hold = await wearHeadset(page)
+    const yes = page.getByRole('button', { name: 'Yes, keep it' })
+    await page.getByRole('button', { name: 'Select with: Up' }).click()
+    await hold('LEFT', 300)
+    await yes.waitFor({ timeout: 2000 })
+    await page.getByRole('button', { name: 'No, go back' }).click()
+    await hold('CENTER', 300)
+    await page.getByRole('button', { name: 'Select with: Middle' }).click()
+    assert.equal(await yes.count(), 0)
+    await hold('LEFT', 300)
+    await hold('CENTER', 4000)
+    assert.equal(await yes.count(), 1)
   })
 
   test('one that works can be kept', async () => {
@@ -635,6 +827,32 @@ test('keyboard completes prefixes, speaks, and keeps the message across screens'
   assert.deepEqual(page.errors, [])
 })
 
+test('keyboard ignores keys and paste while covered, and Space scans in Blink mode', async () => {
+  const page = await open('keyboard')
+  await page.evaluate(() => (speechSynthesis.speak = (utterance) => utterance.onerror?.({ error: 'not-allowed' })))
+  for (const key of ['h', 'i']) await page.keyboard.press(key)
+  await page.getByRole('button', { name: 'Speak', exact: true }).click()
+  const close = page.getByRole('button', { name: 'Close' })
+  await close.waitFor()
+  await page.clock.runFor(1100)
+  await page.keyboard.press('a')
+  await page.keyboard.press('Backspace')
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'extra')
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }))
+  })
+  await page.keyboard.press('Space')
+  await close.waitFor({ state: 'detached', timeout: 2000 })
+  assert.equal((await page.locator('.message').innerText()).trim(), 'Hi')
+
+  const blinking = await open('keyboard', { mode: 'blink', scanMs: SCAN_MS })
+  await blinking.keyboard.press('Space')
+  assert.equal((await blinking.locator('.message').innerText()).trim(), 'Type a letter or choose a word')
+  assert.deepEqual(page.errors, [])
+  assert.deepEqual(blinking.errors, [])
+})
+
 test('caregiver phrases, undo and pagination work on this device', async () => {
   const page = await open('settings/phrases')
   await page.getByLabel('New phrase').fill('Open the window')
@@ -646,6 +864,45 @@ test('caregiver phrases, undo and pagination work on this device', async () => {
   await page.getByRole('button', { name: 'Next' }).click()
   await page.getByRole('button', { name: 'Open the window' }).click()
   assert.deepEqual(await page.evaluate(() => window.said), ['Open the window'])
+  assert.deepEqual(page.errors, [])
+})
+
+test('removing, undoing or importing while editing does not overwrite another phrase, and undo does not lose later changes', async () => {
+  const page = await open('settings/phrases')
+  // Removing an earlier phrase shifts the edited phrase's index, so Save updates the right one.
+  await page.getByRole('button', { name: 'Edit: Please come here' }).click()
+  await page.getByLabel('Edit phrase').fill('Please come now')
+  await page.getByRole('button', { name: 'Remove: I cannot breathe well' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  let items = await page.locator('.phrase-text').allInnerTexts()
+  assert.equal(items[0], 'Please come now')
+  assert.equal(items[1], 'I am not comfortable')
+
+  // Saving the edit was a later change, so Undo is no longer offered (it would have lost the edit).
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0)
+
+  // Removing a phrase and then adding a new one forgets Undo so the new phrase cannot be lost.
+  await page.getByRole('button', { name: 'Remove: Yes' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 1)
+  await page.getByLabel('New phrase').fill('Bring water')
+  await page.getByRole('button', { name: 'Add' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0)
+
+  // Undo while editing closes the editor instead of keeping a stale index.
+  await page.getByRole('button', { name: 'Remove: Hello' }).click()
+  await page.getByRole('button', { name: 'Edit: No' }).click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  assert.equal(await page.getByLabel('Edit phrase').count(), 0)
+
+  // Import while editing also closes the editor.
+  await page.getByRole('button', { name: 'Edit: Hello' }).click()
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'phrases.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('One\nTwo\n'),
+  })
+  assert.equal(await page.getByLabel('Edit phrase').count(), 0)
+  assert.deepEqual(await page.locator('.phrase-text').allInnerTexts(), ['One', 'Two'])
   assert.deepEqual(page.errors, [])
 })
 
@@ -671,6 +928,11 @@ test('scanning waits while a helper types, and goes on when the text field is fo
 
 test('voice settings load late voices and status reflects /api/health honestly', async () => {
   const page = await open('settings/voice')
+  await page.evaluate(() => {
+    speechSynthesis.getVoices = () => [{ voiceURI: 'online-en', name: 'Cloud', lang: 'en-US', localService: false }]
+    speechSynthesis.dispatchEvent(new Event('voiceschanged'))
+  })
+  await page.getByText('Needs an internet connection.').waitFor()
   await page.evaluate(() => {
     speechSynthesis.getVoices = () => [
       { voiceURI: 'bg', name: 'Ivan', lang: 'bg-BG', localService: true },
@@ -737,4 +999,20 @@ test('eye camera checks all six steps and drops an unanswered trial', async () =
   assert.equal(commands.at(-1), 'closed')
   assert.equal((await saved(page)).before, '')
   await page.close()
+})
+
+test('calibration guide offers Help by keys and switch, and begins again after closing the alarm', async () => {
+  const page = await open('settings/calibration', { mode: 'webcam' })
+  await page.getByText('Start calibration').click()
+  await page.locator('.guide').waitFor()
+  const help = page.locator('.guide button[data-tone=danger]', { hasText: 'Help' })
+  await help.waitFor({ timeout: 2000 })
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await page.getByText('SMS in 5 s').waitFor()
+  await page.clock.runFor(1100)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.locator('.alarm').waitFor({ state: 'detached', timeout: 2000 })
+  await page.locator('.guide').waitFor({ timeout: 2000 })
+  assert.deepEqual(page.errors, [])
 })
