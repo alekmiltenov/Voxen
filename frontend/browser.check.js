@@ -231,6 +231,17 @@ test('a failed alert is not closed by a key, a finger or a resting pointer that 
   await close.waitFor({ state: 'detached', timeout: 2000 })
 })
 
+test('scrolling ends the rest of a pointer, because the tile moves away', async () => {
+  const page = await open('settings/control', { rest: true }, sizes.small)
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).hover()
+  await page.clock.runFor(300)
+  await page.mouse.wheel(0, 150)
+  await page.waitForFunction(() => scrollY > 0)
+  await page.clock.runFor(3000)
+  assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+})
+
 describe('a resting pointer selects nothing behind an alert that comes up', () => {
   async function restOn(name, page) {
     await page.mouse.move(5, 5)

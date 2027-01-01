@@ -116,6 +116,7 @@ export function watchPointer(act, showProgress, showRing, onUse) {
       leave()
       hasMoved({}) // out of the window, so that the next place is a new one
     },
+    wheel: leave,
     visibilitychange: () => document.hidden && leave(),
   })
   return () => {
