@@ -83,12 +83,11 @@ How often the wanted word is among the first eight, for someone Voxen does not k
 
 | | Voxen suggests the right word |
 | --- | --- |
-| before typing anything | **62%** of the time |
-| after typing one letter | **90%** of the time |
+| before typing anything | **57%** of the time |
+| after typing one letter | **88%** of the time |
 
-<sub>Measured on 300 sentences (1221 words) that were not used for anything else, from a
-[public collection](phrases/README.md) of everyday messages. Without the server the built-in words reach 57% and 84%.
-It gets better with every sentence the person writes and speaks.</sub>
+<sub>[Measured](phrases/README.md) on 243 everyday sentences Voxen had never seen. Everyday sentences it knows do better,
+and without the server it is 51% and 82%. It gets better with every sentence the person writes and speaks.</sub>
 
 ## How it works
 

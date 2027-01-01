@@ -971,7 +971,7 @@ test('voice settings load late voices and status reflects /api/health honestly',
     speechSynthesis.getVoices = () => [{ voiceURI: 'online-en', name: 'Cloud', lang: 'en-US', localService: false }]
     speechSynthesis.dispatchEvent(new Event('voiceschanged'))
   })
-  await page.getByText('Needs an internet connection.').waitFor()
+  await page.getByText('Needs the internet. Every sentence goes to the maker of this voice.').waitFor()
   await page.evaluate(() => {
     speechSynthesis.getVoices = () => [
       { voiceURI: 'bg', name: 'Ivan', lang: 'bg-BG', localService: true },

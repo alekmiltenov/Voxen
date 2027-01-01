@@ -11,3 +11,21 @@ punctuation, repaired apostrophes, and no lines with numbers, names, typos, swea
 
 > Keith Vertanen and Per Ola Kristensson. *The Imagination of Crowds: Conversational AAC Language Modeling using
 > Crowdsourcing and Large Data Sources.* EMNLP 2011, pages 700-711.
+
+## How good are the suggestions?
+
+Measured on 2027-01-01 with 300 random messages from the test part of the same collection, which was not used to choose
+any setting. For each of the 1221 words after the first word of a message, Voxen got the words before it. Counted is how
+often the right word was among the 8 suggestions, for a person Voxen does not know yet.
+
+57 of these messages are also in `common.txt`, because different people wrote the same. So they are counted apart:
+
+| | Messages | Nothing typed | One letter typed |
+| --- | --- | --- | --- |
+| **New messages** | 243 | **57.3%** | **88.2%** |
+| without the language model, as in the browser | 243 | 51.2% | 81.8% |
+| Messages that are in `common.txt` | 57 | 90.3% | 100% |
+| All of them | 300 | 62.0% | 89.9% |
+
+Words of a single letter count as right once that letter is typed. People who really use a communication aid may write
+differently from the people who wrote these messages.
