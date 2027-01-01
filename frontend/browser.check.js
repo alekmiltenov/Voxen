@@ -237,8 +237,8 @@ describe('the alarm', { concurrency: true }, () => {
     'a double click': (page, emergency) => emergency.dblclick(),
     'a pointer that rests and drifts': async (page, emergency) => {
       const { x, y, width } = await emergency.boundingBox()
+      await page.mouse.move(5, 5)
       await page.mouse.move(x + width - 5, y + 40)
-      await page.mouse.move(x + width - 4, y + 40)
       await page.clock.runFor(1600)
       await page.mouse.move(x + width + 10, y + 40)
     },
