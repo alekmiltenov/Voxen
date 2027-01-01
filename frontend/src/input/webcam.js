@@ -54,6 +54,7 @@ function start(read, report, options) {
   const samples = []
   const opened = [] // how to close everything that is open
   let stopped = false
+  let current = 0 // which attempt to open the camera is still wanted
   let losing, retry, known, middle, limits, openAt
 
   function lost() {
@@ -107,6 +108,7 @@ function start(read, report, options) {
   }
 
   function close() {
+    current++
     while (opened.length) opened.pop()()
     hasMiddle = false
     centering.set(false)
@@ -114,47 +116,62 @@ function start(read, report, options) {
   }
 
   async function open() {
-    if (!navigator.mediaDevices) throw new DOMException('', 'NotFoundError')
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', frameRate: { ideal: 30 } } })
-    const [track] = stream.getVideoTracks()
-    opened.push(() => track.stop())
-    if (stopped) return close()
-    track.onended = fail
-    const video = Object.assign(document.createElement('video'), { srcObject: stream, muted: true, playsInline: true })
-    await video.play()
-    const { loadFace } = await import('./face.js') // large, so only when somebody uses the webcam
-    const face = await loadFace()
-    opened.push(() => face.close())
-    if (stopped) return close()
+    close() // never two cameras or two face models at once
+    const run = current
+    const isGone = () => stopped || run !== current
+    try {
+      if (!navigator.mediaDevices) throw new DOMException('', 'NotFoundError')
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', frameRate: { ideal: 30 } } })
+      const [track] = stream.getVideoTracks()
+      if (isGone()) return track?.stop()
+      opened.push(() => {
+        track.onended = null
+        track.stop()
+      })
+      track.onended = (event) => !isGone() && fail(event)
+      if (track.readyState === 'ended') return fail({})
+      const video = Object.assign(document.createElement('video'), { srcObject: stream, muted: true, playsInline: true })
+      await video.play()
+      if (isGone()) return
+      const { loadFace } = await import('./face.js') // large, so only when somebody uses the webcam
+      if (isGone()) return
+      const face = await loadFace()
+      if (isGone()) return face.close()
+      opened.push(() => face.close())
 
-    let frame, last
-    function look(time) {
-      frame = video.requestVideoFrameCallback(look)
-      try {
-        if (time - last > LOST_MS) lost()
-        last = time
-        see(document.hidden || track.muted ? null : readFace(face.detectForVideo(video, time), read), time)
-      } catch (error) {
-        fail(error)
+      let frame, last
+      function look(time) {
+        if (isGone()) return
+        frame = video.requestVideoFrameCallback(look)
+        try {
+          if (time - last > LOST_MS) lost()
+          last = time
+          see(document.hidden || track.muted ? null : readFace(face.detectForVideo(video, time), read), time)
+        } catch (error) {
+          fail(error)
+        }
       }
+      opened.push(() => video.cancelVideoFrameCallback(frame))
+      look(performance.now())
+      if (isGone()) return
+      cameraError.set('')
+      hasMiddle = !!options().points
+      if (!isQuiet) centerAgain()
+    } catch (error) {
+      if (!isGone()) fail(error)
     }
-    opened.push(() => video.cancelVideoFrameCallback(frame))
-    look(performance.now())
-    cameraError.set('')
-    hasMiddle = !!options().points
-    if (!isQuiet) centerAgain()
   }
 
   // Somebody who controls Voxen with the camera cannot repair it. So it tries again until the camera is back.
-  function fail({ name }) {
+  function fail({ name } = {}) {
     if (stopped) return
     close()
+    clearTimeout(retry)
     cameraError.set(errors[name] ?? 'The camera stopped. Check the webcam.')
-    if (name !== 'NotAllowedError') retry = setTimeout(connect, RETRY_MS)
+    if (name !== 'NotAllowedError') retry = setTimeout(open, RETRY_MS)
   }
-  const connect = () => open().catch(fail)
 
-  connect()
+  open()
   return () => {
     stopped = true
     clearTimeout(retry)

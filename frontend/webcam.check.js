@@ -197,3 +197,87 @@ test('calibration problem screen accepts webcam input after one second when allo
   assert.deepEqual(gaze.problems, [])
   await gaze.close()
 })
+
+test('a webcam unplugged while starting or failing on the first frame keeps its error and never runs twice', { timeout: 60000 }, async () => {
+  // Part 1: unplugged while loadFace() is still loading.
+  const page = await chrome.newPage({ viewport: { width: 1366, height: 768 } })
+  page.problems = []
+  page.on('pageerror', (error) => page.problems.push(error.message))
+  await page.route(/\/api\//, (route) => route.abort())
+  let releaseModel
+  let held = false
+  const modelRequested = new Promise((resolve) => {
+    page.route(/face_landmarker\.task/, async (route) => {
+      if (!held) {
+        held = true
+        resolve()
+        await new Promise((go) => (releaseModel = go))
+      }
+      await route.continue()
+    })
+  })
+  await page.addInitScript(drawnPerson)
+  await page.addInitScript(() => {
+    localStorage.voxen = JSON.stringify({ mode: 'webcam' })
+    const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    window.tracks = []
+    window.activeFrames = 0
+    navigator.mediaDevices.getUserMedia = async (...args) => {
+      const stream = await orig(...args)
+      for (const track of stream.getVideoTracks()) {
+        window.tracks.push(track)
+      }
+      return stream
+    }
+    const origReq = HTMLVideoElement.prototype.requestVideoFrameCallback
+    const origCancel = HTMLVideoElement.prototype.cancelVideoFrameCallback
+    HTMLVideoElement.prototype.requestVideoFrameCallback = function (...args) {
+      window.activeFrames++
+      return origReq.apply(this, args)
+    }
+    HTMLVideoElement.prototype.cancelVideoFrameCallback = function (...args) {
+      window.activeFrames = Math.max(0, window.activeFrames - 1)
+      return origCancel.apply(this, args)
+    }
+  })
+  await page.goto(`${app}#/settings/calibration`)
+  await modelRequested
+  // Unplug the camera while loadFace() is still awaiting the model.
+  await page.evaluate(() => {
+    const [track] = window.tracks
+    track.stop()
+    track.onended?.(new Event('ended'))
+  })
+  await page.getByText('The camera stopped. Check the webcam.').waitFor({ timeout: 3000 })
+  // Now let loadFace() resolve. The dead open() must not clear the error or show "Look here".
+  releaseModel()
+  await page.waitForTimeout(2000)
+  assert.equal(await page.getByText('The camera stopped. Check the webcam.').count(), 1)
+  assert.equal(await page.locator('.look-here').count(), 0)
+  assert.equal(await page.evaluate(() => window.activeFrames), 0)
+  assert.deepEqual(page.problems, [])
+  await page.close()
+
+  // Part 2: the very first look() fails. The error must stay and "Look here" must not appear.
+  const broken = await chrome.newPage({ viewport: { width: 1366, height: 768 } })
+  broken.problems = []
+  broken.on('pageerror', (error) => broken.problems.push(error.message))
+  await broken.route(/\/api\//, (route) => route.abort())
+  await broken.addInitScript(drawnPerson)
+  await broken.addInitScript(() => {
+    localStorage.voxen = JSON.stringify({ mode: 'webcam' })
+    const origCreate = document.createElement.bind(document)
+    document.createElement = (tag, options) => {
+      const element = origCreate(tag, options)
+      if (tag === 'video') Object.defineProperty(element, 'videoWidth', { get: () => 0 })
+      return element
+    }
+  })
+  await broken.goto(`${app}#/settings/calibration`)
+  await broken.getByText('The camera stopped. Check the webcam.').waitFor({ timeout: 10000 })
+  await broken.waitForTimeout(500)
+  assert.equal(await broken.getByText('The camera stopped. Check the webcam.').count(), 1)
+  assert.equal(await broken.locator('.look-here').count(), 0)
+  assert.deepEqual(broken.problems, [])
+  await broken.close()
+})
