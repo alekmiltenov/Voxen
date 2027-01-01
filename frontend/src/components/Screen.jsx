@@ -17,7 +17,7 @@ function HeaderButton({ icon: Icon, label, ...button }) {
 
 // The frame of every screen. nav comes from useScreen. note is a calm remark that something is missing at the moment.
 // direct: normal clicks work here also with a single switch, so that a helper can use the mouse.
-export function Screen({ title, note, nav, direct, className, children }) {
+export function Screen({ ref, title, note, nav, direct, className, children }) {
   const { label, icon, lost } = modes[useSettings().mode]
   const hears = useStore(signal)
   const isSilent = useStore(needsClick)
@@ -25,7 +25,7 @@ export function Screen({ title, note, nav, direct, className, children }) {
   const remark = error || (!hears ? lost : lost && isSilent ? 'Click once to turn the voice on' : note)
 
   return (
-    <main className={className ? `screen ${className}` : 'screen'} data-direct={direct}>
+    <main ref={ref} className={className ? `screen ${className}` : 'screen'} data-direct={direct}>
       <title>{nav.isHome ? 'Voxen' : `${title} – Voxen`}</title>
       <header className="header">
         {nav.isHome ? <img src="./Voxen_icon.png" alt="" /> : <HeaderButton icon={ArrowLeft} label="Back" {...nav.tile('back')} />}

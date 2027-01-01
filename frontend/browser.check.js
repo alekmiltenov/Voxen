@@ -732,6 +732,32 @@ test('keyboard completes prefixes, speaks, and keeps the message across screens'
   assert.deepEqual(page.errors, [])
 })
 
+test('keyboard ignores keys and paste while covered, and Space scans in Blink mode', async () => {
+  const page = await open('keyboard')
+  await page.evaluate(() => (speechSynthesis.speak = (utterance) => utterance.onerror?.({ error: 'not-allowed' })))
+  for (const key of ['h', 'i']) await page.keyboard.press(key)
+  await page.getByRole('button', { name: 'Speak', exact: true }).click()
+  const close = page.getByRole('button', { name: 'Close' })
+  await close.waitFor()
+  await page.clock.runFor(1100)
+  await page.keyboard.press('a')
+  await page.keyboard.press('Backspace')
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'extra')
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }))
+  })
+  await page.keyboard.press('Space')
+  await close.waitFor({ state: 'detached', timeout: 2000 })
+  assert.equal((await page.locator('.message').innerText()).trim(), 'Hi')
+
+  const blinking = await open('keyboard', { mode: 'blink', scanMs: SCAN_MS })
+  await blinking.keyboard.press('Space')
+  assert.equal((await blinking.locator('.message').innerText()).trim(), 'Type a letter or choose a word')
+  assert.deepEqual(page.errors, [])
+  assert.deepEqual(blinking.errors, [])
+})
+
 test('caregiver phrases, undo and pagination work on this device', async () => {
   const page = await open('settings/phrases')
   await page.getByLabel('New phrase').fill('Open the window')
