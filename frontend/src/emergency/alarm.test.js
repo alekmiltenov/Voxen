@@ -15,8 +15,11 @@ function begin(t, answers = [sent], isSelecting = () => false) {
   let requests = 0
   const alarm = createAlarm({ requestSms: async () => answers[requests++], isSelecting, isMeantFor: (shownAt) => isMeantFor(shownAt, begunAt ?? Date.now()) })
   alarm.start()
+  const { id } = alarm.get()
+  assert.ok(id)
   return {
     alarm,
+    id,
     select: (time) => (begunAt = time),
     requests: () => requests,
     async pass(ms) {
@@ -30,8 +33,8 @@ function begin(t, answers = [sent], isSelecting = () => false) {
 
 test('Cancel works for five seconds, and then nothing is sent', async (t) => {
   for (const seconds of [1, 3, 5.9]) {
-    const { alarm, requests, pass } = begin(t)
-    assert.deepEqual(alarm.get(), { step: 'countdown', left: 5, isLoud: true })
+    const { alarm, id, requests, pass } = begin(t)
+    assert.deepEqual(alarm.get(), { id, step: 'countdown', left: 5, isLoud: true })
     await pass(seconds * 1000)
     alarm.close()
     assert.equal(alarm.get(), null)
@@ -66,11 +69,11 @@ test('a selection that began right after a change does not count', async (t) => 
 })
 
 test('the SMS is requested once, and the result stays until somebody closes it', async (t) => {
-  const { alarm, requests, pass } = begin(t)
+  const { alarm, id, requests, pass } = begin(t)
   await pass(5900)
   assert.deepEqual([alarm.get().left, requests()], [1, 0])
   await pass(100)
-  assert.deepEqual(alarm.get(), { step: 'done', isLoud: true, ...sent })
+  assert.deepEqual(alarm.get(), { id, step: 'done', isLoud: true, ...sent })
   await pass(3600000)
   assert.deepEqual([alarm.get().step, requests()], ['done', 1])
   alarm.close()
@@ -78,27 +81,27 @@ test('the SMS is requested once, and the result stays until somebody closes it',
 })
 
 test('nobody can leave before the answer, and a failure can be tried again', async (t) => {
-  const { alarm, requests, pass } = begin(t, [failed, new Promise(() => {})])
+  const { alarm, id, requests, pass } = begin(t, [failed, new Promise(() => {})])
   await pass(6000)
-  assert.deepEqual(alarm.get(), { step: 'done', isLoud: true, ...failed })
+  assert.deepEqual(alarm.get(), { id, step: 'done', isLoud: true, ...failed })
   await pass(1000)
   alarm.tryAgain()
   await pass(5000)
-  assert.deepEqual([alarm.get(), requests()], [{ step: 'sending', isLoud: true }, 2])
+  assert.deepEqual([alarm.get(), requests()], [{ id, step: 'sending', isLoud: true }, 2])
   alarm.close()
   alarm.tryAgain()
   assert.deepEqual([alarm.get().step, requests()], ['sending', 2])
 })
 
 test('the siren goes on until it is stopped, also through the next steps', async (t) => {
-  const { alarm, pass } = begin(t, [failed, failed])
+  const { alarm, id, pass } = begin(t, [failed, failed])
   await pass(8000)
   alarm.toggleSiren()
   assert.equal(alarm.get().isLoud, false)
   await pass(1000)
   alarm.tryAgain()
   await pass(1000)
-  assert.deepEqual(alarm.get(), { step: 'done', isLoud: false, ...failed })
+  assert.deepEqual(alarm.get(), { id, step: 'done', isLoud: false, ...failed })
 })
 
 test('whoever began to select Cancel in time may finish', async (t) => {
@@ -137,15 +140,37 @@ test('after a reload nothing starts, and nothing false is said', async (t) => {
   const reload = () => createAlarm({}).get()
   assert.equal(reload(), null)
 
-  const { alarm, pass } = begin(t)
+  const { alarm, id, pass } = begin(t)
   assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'SMS was NOT sent', undefined])
   saved = JSON.stringify({ step: 'sending', isLoud: true })
   assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'Nobody knows whether the SMS went out', undefined])
   await pass(6000)
-  assert.deepEqual(reload(), { step: 'done', isLoud: false, ...sent })
+  assert.deepEqual(reload(), { id, step: 'done', isLoud: false, ...sent })
   await pass(1000)
   alarm.close()
   assert.equal(reload(), null)
+})
+
+test('a restored alarm cannot be pressed within its first second', async (t) => {
+  let saved = JSON.stringify({ step: 'countdown', isLoud: true })
+  const value = { getItem: () => saved, setItem: (_, text) => (saved = text) }
+  Object.defineProperty(globalThis, 'sessionStorage', { value, configurable: true })
+  t.after(() => delete globalThis.sessionStorage)
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  t.mock.method(performance, 'now', () => Date.now())
+  let requests = 0
+  const restored = createAlarm({
+    requestSms: async () => (requests++, sent),
+    isSelecting: () => false,
+    isMeantFor: (shownAt) => isMeantFor(shownAt, Date.now()),
+  })
+  t.mock.timers.tick(900)
+  restored.tryAgain()
+  assert.equal(requests, 0)
+  t.mock.timers.tick(200)
+  restored.tryAgain()
+  await setImmediate()
+  assert.equal(requests, 1)
 })
 
 test('damaged saved alarm data becomes nothing', (t) => {

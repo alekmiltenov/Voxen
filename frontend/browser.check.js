@@ -311,6 +311,46 @@ describe('the alarm', { concurrency: true }, () => {
     assert.equal(requests.length, 1)
   })
 
+  test('a copied tab shows nothing while the first is open, and restores after it closes', async () => {
+    async function duplicate(context, saved) {
+      const copy = await context.newPage()
+      copy.errors = []
+      copy.on('pageerror', (error) => copy.errors.push(error.message))
+      await copy.addInitScript((text) => sessionStorage.setItem('voxen-alarm', text), saved)
+      await copy.clock.install()
+      await copy.goto(server.resolvedUrls.local[0] + '#/')
+      await copy.locator('[data-here] >> visible=true').first().waitFor()
+      await copy.clock.pauseAt(await copy.evaluate(() => Date.now()))
+      return copy
+    }
+
+    const page = await open('')
+    const requests = await withServer(page, (route) => route.fulfill({ json: { message: 'SMS delivered' } }))
+    await tile(page, 'Emergency').click()
+    await page.clock.runFor(500)
+    const saved = await page.evaluate(() => sessionStorage.getItem('voxen-alarm'))
+
+    // While the first tab is still open, the copy cannot press Try again and clears its alarm.
+    const copy = await duplicate(page.context(), saved)
+    if (await tile(copy, 'Try again').count()) await tile(copy, 'Try again').click()
+    await copy.clock.runFor(1000)
+    assert.equal(await copy.locator('.alarm').count(), 0)
+    await page.clock.runFor(7000)
+    await page.getByText('SMS delivered').waitFor()
+    assert.equal(requests.length, 1)
+    assert.deepEqual(copy.errors, [])
+
+    // After the first tab is closed, a tab with the saved alarm still says what is known.
+    const second = await open('SMS in 5 s')
+    const savedSecond = await second.evaluate(() => sessionStorage.getItem('voxen-alarm'))
+    const context = second.context()
+    await second.close()
+    const restored = await duplicate(context, savedSecond)
+    await restored.clock.runFor(2000)
+    await restored.getByText('SMS was NOT sent').waitFor()
+    assert.deepEqual(restored.errors, [])
+  })
+
   test('the address alone only asks', async () => {
     const page = await open('emergency')
     await page.clock.runFor(60000)
