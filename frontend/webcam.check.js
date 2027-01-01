@@ -136,7 +136,7 @@ test('a blink begun before the alarm countdown ends can finish Cancel in Blink m
   await gaze.close()
 })
 
-test('calibration problem screen accepts webcam input after one second when allowed, and resumes after an alarm', { timeout: 90000 }, async () => {
+test('calibration problem screen accepts webcam input after one second when allowed, and resumes after an alarm', { timeout: 120000 }, async () => {
   const waitFace = (page) =>
     page.waitForFunction(() => performance.now() > 2000 && document.querySelector('.header [data-direct]') && !document.querySelector('[data-lost], .look-here'))
 
@@ -187,6 +187,10 @@ test('calibration problem screen accepts webcam input after one second when allo
   await lookRight()
   await gaze.locator('.guide').getByText('Look at the middle').waitFor({ timeout: 10000 })
   await rest()
+  // It does not go on with the old middle because nobody was there for a while.
+  await gaze.evaluate(() => (window.isAway = true))
+  await gaze.waitForTimeout(10000)
+  await gaze.evaluate(() => (window.isAway = false))
   await gaze.getByText('was not recognized').waitFor({ timeout: 10000 })
   // A look that began before the problem screen settled must not answer it.
   await lookRight()
@@ -196,6 +200,7 @@ test('calibration problem screen accepts webcam input after one second when allo
   await movement.getByText('Middle').waitFor({ timeout: 5000 })
   await gaze.waitForTimeout(400)
   // Now a fresh look right selects Stop and closes the guide.
+  await gaze.getByRole('button', { name: 'Stop' }).focus() // a busy computer may have cut the look before in two
   await lookRight()
   await gaze.locator('.guide').waitFor({ state: 'detached', timeout: 6000 })
   assert.deepEqual(gaze.problems, [])

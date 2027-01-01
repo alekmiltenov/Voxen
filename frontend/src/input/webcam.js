@@ -12,7 +12,6 @@ export const cameraError = createStore('') // why there is no picture, and what 
 const LOST_MS = 500 // without a new picture
 const RETRY_MS = 5000
 const CENTER_SAMPLES = 24
-const CENTER_MS = 6000 // then it goes on with the middle it had
 const BLINK_MS = 500 // a blink is not the end of a direction that somebody holds
 const UNCALIBRATED = 0.12 // how far to look or turn
 
@@ -25,16 +24,10 @@ const errors = {
 let hasMiddle = false // while a camera runs that tells directions
 let blinking = false // a blink that can still finish a selection
 let isQuiet = false // while the calibration guide records or practises
-let givesUp
 export const isBlinking = () => blinking
 export const quiet = (on) => (isQuiet = on)
 guide.subscribe(() => (isQuiet = !!guide.get()))
-export function centerAgain() {
-  if (!hasMiddle) return
-  centering.set(true)
-  clearTimeout(givesUp)
-  givesUp = setTimeout(() => centering.set(false), CENTER_MS)
-}
+export const centerAgain = () => hasMiddle && centering.set(true)
 
 // The camera faces the person: what is right for them is left in the picture. MediaPipe names the eyes as they do.
 const eyes = (is) => ({
@@ -85,7 +78,7 @@ function start(read, report, options) {
       limits = thresholds(points, UNCALIBRATED)
       for (const direction in limits) limits[direction] *= size
     }
-    if (centering.get() && !isQuiet) {
+    if (centering.get()) {
       blinking = false
       if (!closed) samples.push(point)
       if (samples.length < CENTER_SAMPLES) return report('CENTER') // it sees the face, but cannot tell a direction yet

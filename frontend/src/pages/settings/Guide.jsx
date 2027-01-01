@@ -129,8 +129,13 @@ async function run(start, show, wait) {
     return `“${names[failed[0]]}” was not recognized.`
   }
 
-  show({ title: 'Webcam', message: 'Face the camera' })
-  if (!live.get() && !(await wait(FACE_MS, (point) => point))) return false
+  async function seesFace() {
+    if (live.get()) return true
+    show({ title: 'Webcam', message: 'Face the camera' })
+    return wait(FACE_MS, (point) => point)
+  }
+
+  if (!(await seesFace())) return false
   const canControl = !before.points || isCalibrated(before.points)
   for (;;) {
     const problem = (await record()) ?? (await practise())
@@ -139,12 +144,13 @@ async function run(start, show, wait) {
       if (settings.get()[mode] !== before) keep({ [mode]: before })
       if (before.points) {
         // The middle from before may be somewhere else by now.
+        if (!(await seesFace())) return false
         show({ title: 'Calibration', message: text.CENTER, mark: '●', at: 'CENTER' })
         await wait(GET_THERE_MS)
         centerAgain()
+        if (centering.get() && !(await wait(FACE_MS, () => !centering.get()))) return false
       }
       quiet(false)
-      if (centering.get()) await wait(FACE_MS, () => !centering.get())
     }
     show({ title: 'Calibration', message: problem, isProblem: true, problemAt: performance.now() })
     const retry = await wait(RETRY_MS)
