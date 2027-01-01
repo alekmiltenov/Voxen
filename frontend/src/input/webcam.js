@@ -12,7 +12,7 @@ export const cameraError = createStore('') // why there is no picture, and what 
 const LOST_MS = 500 // without a new picture
 const RETRY_MS = 5000
 const CENTER_SAMPLES = 24
-const BLINK_MS = 500 // a blink is not the end of a direction that somebody holds
+export const BLINK_MS = 500 // a blink is not the end of a direction that somebody holds
 const UNCALIBRATED = 0.12 // how far to look or turn
 
 const errors = {
@@ -23,7 +23,7 @@ const errors = {
 
 let hasMiddle = false // while a camera runs that tells directions
 let blinking = false // a blink that can still finish a selection
-let isQuiet = false // while the calibration guide records or practises
+export let isQuiet = false // while the calibration guide records or practises
 export const isBlinking = () => blinking
 export const quiet = (on) => (isQuiet = on)
 guide.subscribe(() => (isQuiet = !!guide.get()))
@@ -48,13 +48,13 @@ function start(read, report, options) {
   const opened = [] // how to close everything that is open
   let stopped = false
   let current = 0 // which attempt to open the camera is still wanted
-  let losing, retry, known, middle, limits, openAt
+  let wasCentering = false // when the camera broke
+  let losing, retry, known, middle, limits, openAt, seenAt
 
   function lost() {
     clearTimeout(losing)
     blink(null)
     blinking = false
-    samples.length = 0
     live.set(null)
     report('NONE')
   }
@@ -63,6 +63,8 @@ function start(read, report, options) {
     if (!point) return lost()
     clearTimeout(losing)
     losing = setTimeout(lost, LOST_MS)
+    if (time - seenAt > LOST_MS) samples.length = 0 // a single picture without a face does not begin all over again
+    seenAt = time
     const { points, lids, size, selectBy } = options()
     const pressed = blink(point, time, lids)
     const closed = read === eyes && isClosed(point, lids)
@@ -104,6 +106,7 @@ function start(read, report, options) {
     current++
     while (opened.length) opened.pop()()
     hasMiddle = false
+    wasCentering ||= centering.get()
     centering.set(false)
     lost()
   }
@@ -145,11 +148,12 @@ function start(read, report, options) {
         }
       }
       opened.push(() => video.cancelVideoFrameCallback(frame))
+      hasMiddle = !!options().points
+      if (!isQuiet || wasCentering) centerAgain()
       look(performance.now())
       if (isGone()) return
+      wasCentering = false
       cameraError.set('')
-      hasMiddle = !!options().points
-      if (!isQuiet) centerAgain()
     } catch (error) {
       if (!isGone()) fail(error)
     }

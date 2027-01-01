@@ -16,7 +16,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "load_dotenv", lambda path: None)
     monkeypatch.setattr(main, "DATA", tmp_path)
     monkeypatch.setattr(streams, "DATA", tmp_path)
-    monkeypatch.setattr(gaze, "load", lambda: lambda jpeg: (1, "LEFT", 0.95))
+    monkeypatch.setattr(
+        gaze, "load", lambda: (lambda jpeg: (1, "LEFT", 0.95, None), "test")
+    )
     monkeypatch.setattr(suggestions, "LanguageModel", lambda: None)
     with TestClient(
         main.app,

@@ -50,12 +50,17 @@ class EyeTrackCNN(nn.Module):
         self.fc1 = nn.Linear(128 * 4 * 4, 256)
         self.fc2 = nn.Linear(256, NUM_CLASSES)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def features(self, x: torch.Tensor) -> torch.Tensor:
         x = self.pool(F.relu(self.bn1(self.conv1(x))))
         x = self.pool(F.relu(self.bn2(self.conv2(x))))
         x = self.pool(F.relu(self.bn3(self.conv3(x))))
         x = self.pool(F.relu(self.bn4(self.conv4(x))))
-        x = x.view(x.size(0), -1)
+        return x.flatten(1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.classify(self.features(x))
+
+    def classify(self, x: torch.Tensor) -> torch.Tensor:
         x = self.drop(F.relu(self.fc1(x)))
         return self.fc2(x)
 
@@ -67,11 +72,20 @@ def load_model() -> EyeTrackCNN:
     return model.eval()
 
 
-def predict(model: EyeTrackCNN, picture: np.ndarray) -> tuple[int, float]:
-    """Return the gaze label (1 to 5, see LABELS) and its probability for one camera picture."""
+def features(model: EyeTrackCNN, picture: np.ndarray) -> np.ndarray:
     gray = preprocess_eye_frame(picture)
     batch = torch.from_numpy(gray).float().div(255.0).view(1, 1, IMG_H, IMG_W)
     with torch.inference_mode():
-        probs = F.softmax(model(batch), dim=1)[0]
+        return model.features(batch)[0].numpy()
+
+
+def predict(model: EyeTrackCNN, picture: np.ndarray) -> tuple[int, float]:
+    """Return the gaze label (1 to 5, see LABELS) and its probability for one camera picture."""
+    return predict_features(model, features(model, picture))
+
+
+def predict_features(model, vector):
+    with torch.inference_mode():
+        probs = F.softmax(model.classify(torch.from_numpy(vector)), dim=0)
     best = int(probs.argmax())
     return best + 1, float(probs[best])

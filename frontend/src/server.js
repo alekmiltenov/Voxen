@@ -42,6 +42,8 @@ function lost() {
   setTimeout(findServer, PAUSE_MS)
 }
 
+export const connect = (path) => new WebSocket(new URL(path, location.href.replace(/^http/, 'ws')))
+
 // A socket that comes back by itself. onMessage gets null when the connection is lost.
 export function listen(path, onMessage) {
   let socket = null
@@ -49,7 +51,7 @@ export function listen(path, onMessage) {
   let retry
   const open = () => {
     if (socket || !health.get()) return
-    socket = new WebSocket(new URL(path, location.href.replace(/^http/, 'ws')))
+    socket = connect(path)
     socket.onopen = () => (pause = PAUSE_MS)
     socket.onmessage = (event) => onMessage(JSON.parse(event.data))
     socket.onclose = () => {

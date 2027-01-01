@@ -143,7 +143,7 @@ function listenToSensor(mode) {
       scanLater()
     }
     const pressed = sources[mode].camera && direction === 'BLINK'
-    const heard = DIRECTIONS.includes(direction) || pressed || closed
+    const heard = DIRECTIONS.includes(direction) || pressed || direction === 'CLOSED'
     if (heard) {
       signal.set(true)
       waitForSilence()

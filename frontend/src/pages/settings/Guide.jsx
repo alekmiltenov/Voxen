@@ -3,11 +3,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Rows } from '../../components/Tile.jsx'
 import { alarm } from '../../emergency/alarm.js'
 import { isCalibrated, isClear, measure, names, steps } from '../../input/calibration.js'
+import { eyeNote } from '../../input/eyeCamera.js'
 import { isMeantFor } from '../../input/input.js'
 import { modes } from '../../input/sources.js'
 import { cameraError, centerAgain, centering, guide, live, quiet } from '../../input/webcam.js'
 import { useGridNav } from '../../navigation/useGridNav.js'
-import { keep, settings, tryOut, useSettings } from '../../settings.js'
+import { connect } from '../../server.js'
+import { goBack, keep, settings, tryOut, useSettings } from '../../settings.js'
 import { useStore } from '../../store.js'
 import { speak } from '../../talk/speak.js'
 
@@ -148,7 +150,7 @@ async function run(start, show, wait) {
         show({ title: 'Calibration', message: text.CENTER, mark: '●', at: 'CENTER' })
         await wait(GET_THERE_MS)
         centerAgain()
-        if (centering.get() && !(await wait(FACE_MS, () => !centering.get()))) return false
+        if (centering.get() && !(await wait(FACE_MS, (point) => point && !centering.get()))) return false
       }
       quiet(false)
     }
@@ -163,17 +165,91 @@ async function run(start, show, wait) {
   return true
 }
 
+// The socket owns the trial. Closing it restores the previous calibration, even on a reload.
+function headset(start, show, wait) {
+  const sequence = [...steps, 'CLOSED']
+  let socket
+  let trial = false
+  let finish
+  function stop() {
+    socket.onclose = socket.onmessage = socket.onopen = null
+    socket.close()
+  }
+  function begin() {
+    quiet(true)
+    let index = 0
+    socket = connect('ws/calibration')
+    function next() {
+      const step = sequence[index % sequence.length]
+      const title = index < sequence.length ? `Calibration · ${index + 1} of 6` : 'Practice'
+      show({ title, message: texts.webcam[step] ?? 'Close your eyes', mark: arrows[step] ?? '●', at: step })
+      socket.send(JSON.stringify(step))
+    }
+    async function fail(message) {
+      wait.stop()
+      stop()
+      if (trial) {
+        goBack()
+        return eyeNote.set(message)
+      }
+      quiet(false)
+      show({ title: 'Eye camera', message, isProblem: true, problemAt: performance.now() })
+      if (await wait(RETRY_MS)) begin()
+      else close()
+    }
+    socket.onopen = () => start === 'remove' ? socket.send('"remove"') : next()
+    socket.onclose = () => fail('The connection to the Voxen server ended. Try again.')
+    socket.onmessage = async (event) => {
+      const answer = JSON.parse(event.data)
+      if (answer.detail) return fail(answer.detail)
+      if (answer.kept) {
+        stop()
+        if (trial) finish()
+        else close()
+        eyeNote.set(start === 'remove' ? 'Calibration removed.' : 'Calibration saved.')
+      } else if (answer.trial) {
+        if (start === 'remove' && settings.get().mode !== 'eyeCamera') {
+          socket.send('"keep"')
+          return
+        }
+        trial = true
+        tryOut({ mode: 'eyeCamera' }, stop, (done) => {
+          if (finish) return
+          finish = done
+          if (socket.readyState === WebSocket.OPEN) socket.send('"keep"')
+        })
+        close()
+      } else {
+        index++
+        if (index >= sequence.length) {
+          show({ title: 'Practice', message: index === sequence.length ? 'Open your eyes' : 'Recognized', mark: '✓' })
+          await wait(850)
+        }
+        next()
+      }
+    }
+  }
+  begin()
+  return () => {
+    wait.stop()
+    quiet(false)
+    if (!trial) stop()
+  }
+}
+
 export function Guide({ start }) {
   const { mode } = useSettings()
   const error = useStore(cameraError)
   const [{ title, message, mark, at, isProblem, problemAt }, show] = useState({})
   const waiting = useRef(null)
-  const text = error || message
+  const eye = start === 'eyeCamera' || start === 'remove'
+  const text = (!eye && error) || message
   const other = mode === 'blink' ? 'switch' : 'blink'
 
   useEffect(() => {
     const { mode, [mode]: before } = settings.get()
     const wait = (waiting.current = createWait())
+    if (eye) return headset(start, show, wait)
     let isDone = false
     quiet(true)
     centering.set(false)
@@ -189,7 +265,7 @@ export function Guide({ start }) {
       if (!before.points || isCalibrated(before.points)) keep({ [mode]: before })
       centerAgain()
     }
-  }, [start])
+  }, [start, eye])
 
   useEffect(() => {
     if (text) speak(text, () => {})
@@ -203,7 +279,7 @@ export function Guide({ start }) {
   const rows = [[
     { id: 'close', label: 'Stop', run: answer(close) },
     isProblem && { id: 'again', label: 'Try again', run: answer(() => waiting.current.finish(true)) },
-    isProblem && { id: 'other', label: `${modes[other].label} instead`, run: answer(useOther) },
+    isProblem && !eye && { id: 'other', label: `${modes[other].label} instead`, run: answer(useOther) },
     { id: 'help', label: 'Help', icon: TriangleAlert, tone: 'danger', run: alarm.start },
   ].filter(Boolean)]
   const nav = useGridNav(rows, { onBack: answer(close), isDialog: true })
@@ -213,7 +289,7 @@ export function Guide({ start }) {
       <p>{title}</p>
       <div className="guide-field">
         <h2 role="status">{text}</h2>
-        {!error && mark !== undefined && <strong data-point={at}>{mark}</strong>}
+        {(eye || !error) && mark !== undefined && <strong data-point={at}>{mark}</strong>}
       </div>
       <Rows rows={rows} nav={nav} />
     </div>

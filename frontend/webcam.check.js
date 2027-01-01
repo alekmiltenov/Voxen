@@ -187,9 +187,11 @@ test('calibration problem screen accepts webcam input after one second when allo
   await lookRight()
   await gaze.locator('.guide').getByText('Look at the middle').waitFor({ timeout: 10000 })
   await rest()
-  // It does not go on with the old middle because nobody was there for a while.
+  // It does not go on with the old middle because nobody was there for a while, or because the camera broke meanwhile.
   await gaze.evaluate(() => (window.isAway = true))
-  await gaze.waitForTimeout(10000)
+  await gaze.waitForTimeout(3500)
+  await gaze.evaluate(() => window.webcam.getTracks()[0].onended({}))
+  await gaze.waitForTimeout(6500)
   await gaze.evaluate(() => (window.isAway = false))
   await gaze.getByText('was not recognized').waitFor({ timeout: 10000 })
   // A look that began before the problem screen settled must not answer it.

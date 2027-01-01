@@ -4,7 +4,7 @@ import { hasToShow, isMeantFor, works } from '../input/input.js'
 import { cameraError, guide } from '../input/webcam.js'
 import { modes } from '../input/sources.js'
 import { useGridNav } from '../navigation/useGridNav.js'
-import { change, goBack, useSettings } from '../settings.js'
+import { confirm, goBack, useSettings } from '../settings.js'
 import { useStore } from '../store.js'
 import { FitText } from './MessageBar.jsx'
 import { Rows } from './Tile.jsx'
@@ -33,7 +33,7 @@ export function KeepMode({ isCovered }) {
     if (left <= 0) goBack()
   }, [left])
 
-  const keep = () => isMeantFor(Math.max(openedAt, workingSince)) && change({ before: '' })
+  const keep = () => isMeantFor(Math.max(openedAt, workingSince)) && confirm()
   const rows = [[
     modes[mode].camera && !error && { id: 'guide', label: 'Calibrate', run: () => guide.set('all') },
     workingSince && !error && { id: 'keep', label: 'Yes, keep it', icon: Check, run: keep },
