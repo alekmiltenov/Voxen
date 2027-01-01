@@ -2,11 +2,13 @@
 
 Usage:
     python -m eye_tracking.train
+    python -m eye_tracking.train --shipped
 
 Reads:  eye_tracking/training_data.db, and data/gaze.db with this person's own recordings if there are any
-Saves:  data/gaze.pt with own recordings, otherwise eye_tracking/model.pt (weights only)
+Saves:  data/gaze.pt with own recordings, or eye_tracking/model.pt with --shipped (weights only)
 """
 
+import argparse
 import os
 import sqlite3
 from collections import defaultdict
@@ -108,7 +110,7 @@ def load_frames(
     return images, labels, blocks
 
 
-def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def load_all_data(*, include_own: bool = True) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Load the shipped dataset plus any personal recordings in data/gaze.db.
 
     The last array says which pictures are personal recordings.
@@ -118,7 +120,7 @@ def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     sources: list[tuple[Path, bool]] = []
     if SHIPPED_DB.exists():
         sources.append((SHIPPED_DB, True))
-    if USER_DB.exists():
+    if include_own and USER_DB.exists():
         sources.append((USER_DB, False))
 
     all_imgs: list[np.ndarray] = []
@@ -130,7 +132,7 @@ def load_all_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     for db_path, needs_prepare in sources:
         imgs, lbls, blks = load_frames(db_path, prepare=needs_prepare, block_offset=next_block)
         if not imgs:
-            raise SystemExit(f"There are no pictures in {db_path}. Record some first, or delete the file.")
+            raise SystemExit(f"There are no pictures in {db_path}. Record some first.")
         all_imgs.extend(imgs)
         all_labels.extend(lbls)
         all_blocks.extend(blks)
@@ -314,11 +316,20 @@ def format_report(metrics: dict) -> str:
     return "\n".join(lines)
 
 
-def train() -> dict:
+def train(*, shipped: bool = False) -> dict:
+    notice = (
+        f"No recordings of your own in {USER_DB}: this only trains the model that comes with Voxen again. "
+        "Run collect first, if you want to teach it your eye."
+    )
+    if not shipped and not USER_DB.exists():
+        raise SystemExit(f"{notice} Pass --shipped to go on.")
+    if not USER_DB.exists():
+        print(notice, flush=True)
+
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     cv2.setNumThreads(1)
 
-    imgs, labels, blocks, own = load_all_data()
+    imgs, labels, blocks, own = load_all_data(include_own=not shipped)
     folds = make_splits(labels, blocks, own)
     tested = own if own.any() else ~own
     print(
@@ -347,8 +358,24 @@ def train() -> dict:
     path = OWN_MODEL_PATH if own.any() else MODEL_PATH
     torch.save(final_model.state_dict(), path)
     print(f"Saved weights to {path}. Voxen uses them after its next start.", flush=True)
+    if not own.any():
+        print(
+            notice if not USER_DB.exists() else "Trained only the model that comes with Voxen (--shipped).",
+            flush=True,
+        )
     return metrics
 
 
+def main(argv: list[str] | None = None) -> dict:
+    parser = argparse.ArgumentParser(description="Train the gaze model.")
+    parser.add_argument(
+        "--shipped",
+        action="store_true",
+        help="train the model that comes with Voxen again",
+    )
+    args = parser.parse_args(argv)
+    return train(shipped=args.shipped)
+
+
 if __name__ == "__main__":
-    train()
+    main()

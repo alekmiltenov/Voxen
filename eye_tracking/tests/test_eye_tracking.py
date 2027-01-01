@@ -114,8 +114,56 @@ def test_load_frames_splits_blocks_on_pause_and_label_change(tmp_path):
 def test_without_pictures_the_shipped_model_is_not_trained_again(tmp_path, monkeypatch):
     monkeypatch.setattr(train, "USER_DB", tmp_path / "gaze.db")
     collect.init_db(train.USER_DB).close()
-    with pytest.raises(SystemExit, match="no pictures in .*gaze.db"):
+    with pytest.raises(SystemExit, match="no pictures in .*gaze.db") as exc_info:
         train.load_all_data()
+    assert "delete" not in str(exc_info.value)
+
+
+def _write_tiny_db(db_path):
+    conn = collect.init_db(db_path)
+    img = np.full((model.IMG_H, model.IMG_W), 120, dtype=np.uint8)
+    _, png = cv2.imencode(".png", img)
+    blob = png.tobytes()
+    rows = []
+    # Two separate recordings per direction (10 seconds apart) so grouped folds work.
+    for block in range(2):
+        for label in model.LABELS:
+            ts = f"2026-04-11 10:{block:02d}:{label * 10:02d}"
+            rows.append((label, blob, ts))
+            rows.append((label, blob, ts))
+    conn.executemany("INSERT INTO frames (label, image, ts) VALUES (?, ?, ?)", rows)
+    conn.commit()
+    conn.close()
+
+
+def test_train_stops_without_own_recordings_unless_shipped_is_given(tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "USER_DB", tmp_path / "missing.db")
+    monkeypatch.setattr(train, "MODEL_PATH", tmp_path / "model.pt")
+    with pytest.raises(SystemExit) as exc_info:
+        train.main([])
+    message = str(exc_info.value)
+    assert "No recordings of your own in" in message
+    assert "Run collect first" in message
+    assert "--shipped" in message
+    assert not train.MODEL_PATH.exists()
+
+
+def test_train_with_shipped_trains_shipped_model_and_warns_at_start_and_end(tmp_path, monkeypatch, capsys):
+    shipped_db = tmp_path / "shipped.db"
+    _write_tiny_db(shipped_db)
+    monkeypatch.setattr(train, "SHIPPED_DB", shipped_db)
+    monkeypatch.setattr(train, "USER_DB", tmp_path / "missing.db")
+    monkeypatch.setattr(train, "MODEL_PATH", tmp_path / "model.pt")
+    monkeypatch.setattr(train, "EPOCHS", 1)
+    monkeypatch.setattr(train, "N_FOLDS", 2)
+
+    train.main(["--shipped"])
+
+    assert train.MODEL_PATH.exists()
+    out = capsys.readouterr().out
+    notice = f"No recordings of your own in {train.USER_DB}:"
+    assert out.count(notice) == 2
+    assert out.index(notice) < out.index("Saved weights to") < out.rindex(notice)
 
 
 def test_shipped_model_loads_and_predict_returns_valid_label_and_probability(tmp_path, monkeypatch):
