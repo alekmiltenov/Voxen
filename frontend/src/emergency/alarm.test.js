@@ -172,18 +172,34 @@ test('after a reload nothing starts, and nothing false is said', async (t) => {
   const value = { getItem: () => saved, setItem: (_, text) => (saved = text) }
   Object.defineProperty(globalThis, 'sessionStorage', { value, configurable: true })
   t.after(() => delete globalThis.sessionStorage)
-  const reload = () => createAlarm({}).get()
+  const reload = () => createAlarm({ isReload: true }).get()
   assert.equal(reload(), null)
 
   const { alarm, id, pass } = begin(t)
-  assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'SMS was NOT sent', undefined])
+  assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'SMS was NOT sent', false])
   saved = JSON.stringify({ step: 'sending', isLoud: true })
-  assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'Nobody knows whether the SMS went out', undefined])
+  assert.deepEqual([reload().step, reload().text, reload().isLoud], ['done', 'Nobody knows whether the SMS went out', false])
   await pass(6000)
   assert.deepEqual(reload(), { id, step: 'done', isLoud: false, ...sent })
   await pass(1000)
   alarm.close()
   assert.equal(reload(), null)
+})
+
+test('a copied tab does not claim that no SMS went out, also not after a reload', (t) => {
+  let saved
+  const value = { getItem: () => saved, setItem: (_, text) => (saved = text) }
+  Object.defineProperty(globalThis, 'sessionStorage', { value, configurable: true })
+  t.after(() => delete globalThis.sessionStorage)
+  for (const [state, text] of [
+    [{ step: 'countdown' }, 'Nobody knows whether the SMS went out'],
+    [{ step: 'sending' }, 'Nobody knows whether the SMS went out'],
+    [{ step: 'done', ...failed }, 'Nobody knows whether the SMS went out'], // the first tab may have tried again
+    [{ step: 'done', ...sent }, 'SMS delivered'],
+  ]) {
+    saved = JSON.stringify(state)
+    for (const isReload of [false, true]) assert.equal(createAlarm({ isReload }).get().text, text, JSON.stringify(state))
+  }
 })
 
 test('a restored alarm cannot be pressed within its first second', async (t) => {

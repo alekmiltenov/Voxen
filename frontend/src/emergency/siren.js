@@ -1,7 +1,8 @@
+import { settings } from '../settings.js'
 import { hush, speak } from '../talk/speak.js'
 
-const EVERY_MS = 7000
-const WORDS_S = 3 // the voices need up to 2.4 seconds, and start a little late
+const SIREN_S = 4
+const WORDS_S = 3 // at normal speed the voices need up to 2.4 seconds, and they start a little late
 
 // A tone, and a slow one that moves it up and down. The browser plays them by itself, also while the page is busy.
 function createSiren() {
@@ -44,10 +45,11 @@ export function startSiren(onState) {
   let nextCall = setTimeout(call, 1000)
   function call() {
     // Next to the siren nobody would understand the words, so it steps back for them.
+    const words = WORDS_S / Math.min(1, settings.get().rate)
     siren?.volume.setValueAtTime(0.03, siren.audio.currentTime)
-    siren?.volume.setValueAtTime(1, siren.audio.currentTime + WORDS_S)
+    siren?.volume.setValueAtTime(1, siren.audio.currentTime + words)
     speak('Help! I need help!', (why) => tell({ voice: why }))
-    nextCall = setTimeout(call, EVERY_MS)
+    nextCall = setTimeout(call, (words + SIREN_S) * 1000)
   }
 
   return () => {

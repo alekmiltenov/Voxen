@@ -18,19 +18,23 @@ const NOBODY_KNOWS = 'Nobody knows whether the SMS went out'
 
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
-// After a reload nothing starts by itself, and only what is certain is said.
-function restore(saved) {
+// After a reload nothing starts by itself, and only what is certain is said. If it was not a reload, this tab may be a
+// copy, and the first tab may have sent the SMS since.
+function restore(saved, isReload) {
   if (!saved || typeof saved !== 'object') return null
   const id = typeof saved.id === 'string' && saved.id ? { id: saved.id } : {}
-  if (saved.step === 'countdown') return { ...id, step: 'done', text: NOT_SENT, why: 'This page was reloaded before the time was up.' }
-  if (saved.step === 'sending') return { ...id, step: 'done', text: NOBODY_KNOWS, why: 'This page was reloaded before the answer came.' }
+  const unknown = { ...id, step: 'done', text: NOBODY_KNOWS, why: 'This page was opened again before the answer came.' }
+  if (saved.step === 'countdown' && isReload) return { ...id, step: 'done', text: NOT_SENT, why: 'This page was reloaded before the time was up.' }
+  if (saved.step === 'countdown' || saved.step === 'sending') return unknown
   if (saved.step !== 'done' || typeof saved.text !== 'string' || !saved.text) return null
   if (saved.why !== undefined && typeof saved.why !== 'string') return null
+  if (!isReload && saved.isSent !== true) return unknown
   return { ...id, step: 'done', text: saved.text, ...(saved.why && { why: saved.why }), ...(saved.isSent === true && { isSent: true }), isLoud: false }
 }
 
-export function createAlarm({ requestSms, isSelecting, isMeantFor }) {
-  const alarm = createSavedStore('voxen-alarm', restore, () => sessionStorage)
+export function createAlarm({ requestSms, isSelecting, isMeantFor, isReload }) {
+  const alarm = createSavedStore('voxen-alarm', (saved) => restore(saved, isReload), () => sessionStorage)
+  if (alarm.get()) alarm.set({ ...alarm.get() }) // saved, so the next reload says the same
   let nextStep
   let shownAt = alarm.get() ? performance.now() : undefined
   let isOwned = !alarm.get()?.id
@@ -120,4 +124,6 @@ export async function requestSms() {
   }
 }
 
-export const alarm = createAlarm({ requestSms, isSelecting, isMeantFor })
+const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload'
+
+export const alarm = createAlarm({ requestSms, isSelecting, isMeantFor, isReload })

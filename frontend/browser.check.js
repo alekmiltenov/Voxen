@@ -47,11 +47,15 @@ async function open(name, settings = {}, [width, height] = sizes.laptop) {
   }, { ...settings, ...before })
   await context.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('', 'NotAllowedError') }
+    window.ownPerformance = performance
   })
   const page = await context.newPage()
   page.errors = []
   page.on('pageerror', (error) => page.errors.push(error.message))
   await page.clock.install()
+  await page.addInitScript(() => { // the clock's own knows nothing about reloads
+    performance.getEntriesByType = (type) => window.ownPerformance.getEntriesByType(type)
+  })
   await page.goto(server.resolvedUrls.local[0] + '#/' + screen)
   await page.waitForSelector('[data-here]')
   // From now on time passes only when a test says so. Otherwise the result would depend on how busy the computer is.
@@ -304,8 +308,10 @@ describe('the alarm', { concurrency: true }, () => {
     await page.clock.runFor(60000)
     assert.deepEqual([await siren(page), requests.length], [undefined, 0])
 
+    const asked = page.waitForRequest(/emergency/)
     await tile(page, 'Try again').click()
     await page.getByText('Sending the SMS').waitFor()
+    await asked
     await page.reload()
     await page.getByText('Nobody knows whether the SMS went out').waitFor()
     assert.equal(requests.length, 1)
@@ -340,14 +346,15 @@ describe('the alarm', { concurrency: true }, () => {
     assert.equal(requests.length, 1)
     assert.deepEqual(copy.errors, [])
 
-    // After the first tab is closed, a tab with the saved alarm still says what is known.
+    // The first tab may have sent the SMS after it was copied, so after it closes the copy does not say "NOT sent".
     const second = await open('SMS in 5 s')
     const savedSecond = await second.evaluate(() => sessionStorage.getItem('voxen-alarm'))
     const context = second.context()
     await second.close()
     const restored = await duplicate(context, savedSecond)
+    await restored.evaluate(async () => { while ((await navigator.locks.query()).pending.length); }) // closing takes real time
     await restored.clock.runFor(2000)
-    await restored.getByText('SMS was NOT sent').waitFor()
+    await restored.getByText('Nobody knows whether the SMS went out').waitFor()
     assert.deepEqual(restored.errors, [])
   })
 
@@ -821,6 +828,11 @@ test('keyboard completes prefixes, speaks, and keeps the message across screens'
     await page.getByRole('button', { name }).click()
     assert.equal((await page.locator('.message').innerText()).trim(), text)
   }
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await page.keyboard.press('x')
+  await page.getByRole('button', { name: 'Delete letter' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0, 'something new was written since')
+  for (const key of 'I need water') await page.keyboard.press(key)
   await page.getByRole('button', { name: 'Back' }).click()
   await page.waitForSelector('.message')
   assert.equal((await page.locator('.message').innerText()).trim(), 'I need water')
@@ -867,6 +879,18 @@ test('caregiver phrases, undo and pagination work on this device', async () => {
   assert.deepEqual(page.errors, [])
 })
 
+test('a long phrase fits on its tile, and on a phone at least its beginning', async () => {
+  for (const size of [sizes.laptop, sizes.phone]) {
+    const page = await open('phrases', {}, size)
+    await page.evaluate(() => localStorage.setItem('voxen-phrases', JSON.stringify(Array(12).fill('Please ask the nurse whether I can have my medicine before lunch today, yes'))))
+    await page.reload()
+    await page.locator('.tile').nth(11).waitFor()
+    const [tile, text] = await Promise.all(['.tile', '.tile-label'].map((part) => page.locator(part).first().boundingBox()))
+    assert.ok(text.y > tile.y, 'the beginning')
+    if (size === sizes.laptop) assert.ok(text.y + text.height < tile.y + tile.height, 'the end')
+  }
+})
+
 test('removing, undoing or importing while editing does not overwrite another phrase, and undo does not lose later changes', async () => {
   const page = await open('settings/phrases')
   // Removing an earlier phrase shifts the edited phrase's index, so Save updates the right one.
@@ -901,6 +925,7 @@ test('removing, undoing or importing while editing does not overwrite another ph
     mimeType: 'text/plain',
     buffer: Buffer.from('One\nTwo\n'),
   })
+  await page.getByText('Two', { exact: true }).waitFor() // reading a file takes real time
   assert.equal(await page.getByLabel('Edit phrase').count(), 0)
   assert.deepEqual(await page.locator('.phrase-text').allInnerTexts(), ['One', 'Two'])
   assert.deepEqual(page.errors, [])

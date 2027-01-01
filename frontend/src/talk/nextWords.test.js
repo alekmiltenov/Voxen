@@ -66,4 +66,6 @@ test('typing keys capitalizes sentences and attaches punctuation cleanly', () =>
   assert.equal(typeKey('I ', ' '), 'I ')
   assert.equal(typeKey('', ' '), '')
   assert.equal(typeKey('don', "'"), "don'")
+  assert.equal([...'0.5 mg'].reduce(typeKey, ''), '0.5 mg')
+  assert.equal(typeKey('I am 5. ', 'y'), 'I am 5. Y')
 })
