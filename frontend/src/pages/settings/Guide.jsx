@@ -191,7 +191,7 @@ export function Guide({ start }) {
     { id: 'close', label: 'Stop', run: answer(close) },
     isProblem && { id: 'again', label: 'Try again', run: answer(() => waiting.current.finish(true)) },
     isProblem && { id: 'other', label: `${modes[other].label} instead`, run: answer(useOther) },
-    { id: 'help', label: 'Help', icon: TriangleAlert, tone: 'danger', run: answer(alarm.start) },
+    { id: 'help', label: 'Help', icon: TriangleAlert, tone: 'danger', run: alarm.start },
   ].filter(Boolean)]
   const nav = useGridNav(rows, { onBack: answer(close), isDialog: true })
 

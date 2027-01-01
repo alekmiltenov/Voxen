@@ -33,29 +33,26 @@ export function createAlarm({ requestSms, isSelecting, isMeantFor }) {
   const alarm = createSavedStore('voxen-alarm', restore, () => sessionStorage)
   let nextStep
   let shownAt = alarm.get() ? performance.now() : undefined
-  let isOwned = !alarm.get()?.id || !globalThis.navigator?.locks
+  let isOwned = !alarm.get()?.id
 
-  // The tab that shows an alarm holds a Web Lock with its id until the page is gone.
-  // A restored tab waits briefly for it; if another tab still holds it, this tab is a copy.
-  function claim(id, timeout) {
-    const locks = globalThis.navigator?.locks
-    if (!id || !locks) return
-    const controller = timeout ? new AbortController() : null
-    const timer = controller && setTimeout(() => controller.abort(), timeout)
-    locks.request(`voxen-alarm-${id}`, controller ? { signal: controller.signal } : {}, () => {
-      clearTimeout(timer)
-      isOwned = true
-      return new Promise(() => {})
-    }).catch(() => {
-      clearTimeout(timer)
-      if (alarm.get()?.id === id) {
+  // The tab that shows an alarm holds a lock with its id until the page is gone. If another tab still has the lock of a
+  // restored alarm, this tab is a copy, and the alarm is not its own.
+  async function claim(id, ms) {
+    const wait = new AbortController()
+    if (ms) setTimeout(() => wait.abort(), ms)
+    try {
+      await navigator.locks.request(`voxen-alarm-${id}`, { signal: wait.signal }, () => {
         isOwned = true
-        shownAt = undefined
-        alarm.set(null)
-      }
-    })
+        return new Promise(() => {})
+      })
+    } catch ({ name }) {
+      isOwned = true // without locks in this browser nobody can know
+      if (name !== 'AbortError') return
+      shownAt = undefined
+      alarm.set(null)
+    }
   }
-  if (alarm.get()?.id) claim(alarm.get().id, LOCK_WAIT_MS)
+  if (!isOwned) claim(alarm.get().id, LOCK_WAIT_MS)
 
   function show(state) {
     shownAt = performance.now()

@@ -456,6 +456,16 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   await close.waitFor({ state: 'detached', timeout: 2000 })
 })
 
+test('a pointer that comes over the round corner of a tile selects it', async () => {
+  const page = await open('', { rest: true })
+  const { x, y } = await page.getByRole('button', { name: 'Phrases' }).boundingBox()
+  await page.mouse.move(5, 5)
+  await page.mouse.move(x + 2, y + 2)
+  await page.mouse.move(x + 40, y + 40)
+  await page.clock.runFor(3000)
+  assert.equal(await page.evaluate(() => location.hash), '#/phrases')
+})
+
 test('scrolling ends the rest of a pointer, because the tile moves away', async () => {
   const page = await open('settings/control', { rest: true }, sizes.small)
   await page.mouse.move(5, 5)
@@ -505,8 +515,25 @@ describe('what was there before a sentence that nobody could hear does not close
     for (const x of [501, 502, 501]) {
       await page.mouse.move(x, 690)
       await page.clock.runFor(2000)
+      await page.touchscreen.tap(700, 100) // a helper who touches the text
     }
     assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('closing it with a double tap keeps nothing that was being tried', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.mouse.move(6, 6)
+    await page.mouse.move(5, 5)
+    await page.getByRole('button', { name: 'Yes, keep it' }).waitFor({ timeout: 2000 })
+    await page.refuse()
+    await page.clock.runFor(1100)
+    const { x, y } = await page.getByRole('button', { name: 'Close' }).boundingBox()
+    await page.touchscreen.tap(x + 60, y + 40)
+    await page.touchscreen.tap(x + 60, y + 40)
+    await page.locator('.large-text', { hasText: 'I need' }).waitFor({ state: 'detached', timeout: 2000 })
+    const { mode, before } = await page.evaluate(() => JSON.parse(localStorage.voxen))
+    assert.ok(mode === 'head' || before)
   })
 
   test('a tilt, also if the head is back in use only now', async () => {
@@ -522,6 +549,18 @@ describe('what was there before a sentence that nobody could hear does not close
     assert.equal(await page.locator('.large-text').count(), 0)
   })
 
+  test('a tilt that began while the headset was lost', async () => {
+    const page = await openWithSentence('', { mode: 'head' }, async (page) => (page.hold = await wearHeadset(page)))
+    await page.hold('CENTER', 300)
+    await page.refuse()
+    await page.hold('CENTER', 100)
+    await page.clock.runFor(1000) // then the server says that the sensor is lost
+    await page.hold('NONE', 50)
+    await page.clock.runFor(1000)
+    await page.hold('RIGHT', 3000)
+    assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
   test('a pointer that rests in a question', async () => {
     const page = await openWithSentence('settings/control', { mode: 'head' })
     await page.getByRole('button', { name: 'Input: Touch' }).click()
@@ -533,7 +572,7 @@ describe('what was there before a sentence that nobody could hear does not close
     await page.clock.runFor(3000)
     await page.keyboard.press('Escape')
     await page.locator('.large-text', { hasText: 'I need' }).waitFor({ state: 'detached', timeout: 2000 })
-    assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 1)
   })
 })
 
@@ -628,6 +667,22 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     await hold('LEFT', 300)
     await hold('CENTER', 4000)
     assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+  })
+
+  test('every change has to show again that it works', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    const hold = await wearHeadset(page)
+    const yes = page.getByRole('button', { name: 'Yes, keep it' })
+    await page.getByRole('button', { name: 'Select with: Up' }).click()
+    await hold('LEFT', 300)
+    await yes.waitFor({ timeout: 2000 })
+    await page.getByRole('button', { name: 'No, go back' }).click()
+    await hold('CENTER', 300)
+    await page.getByRole('button', { name: 'Select with: Middle' }).click()
+    assert.equal(await yes.count(), 0)
+    await hold('LEFT', 300)
+    await hold('CENTER', 4000)
+    assert.equal(await yes.count(), 1)
   })
 
   test('one that works can be kept', async () => {

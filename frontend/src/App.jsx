@@ -47,7 +47,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
-        <div inert={!!toRead}>{training ? <Guide start={training} /> : before && <KeepMode />}</div>
+        <div inert={!!toRead}>{training ? <Guide start={training} /> : before && <KeepMode isCovered={!!toRead} />}</div>
         {toRead && !isAlarm && <LargeText key={toRead.text} {...toRead} />}
         {!training && isCentering && <p className="look-here">Look here</p>}
       </Activity>

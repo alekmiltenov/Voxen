@@ -248,3 +248,14 @@ test('only a clear answer counts', async (t) => {
     assert.equal(asked, 'api/health', 'and certainly not, because nobody was asked')
   }
 })
+
+test('an alarm goes on in a browser that refuses locks', async (t) => {
+  const locks = { request: async () => { throw new DOMException('', 'SecurityError') } }
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true })
+  t.after(() => Object.defineProperty(globalThis, 'navigator', before))
+  const { alarm, requests, pass } = begin(t)
+  await pass(8000)
+  assert.equal(requests(), 1)
+  assert.equal(alarm.get().text, 'SMS delivered')
+})

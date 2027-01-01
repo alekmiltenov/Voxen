@@ -18,6 +18,8 @@ const KEYS = { ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown:
 export const signal = createStore(true) // false while the chosen sensor is not heard
 export const works = createStore(0) // since when it is known that the chosen input works, or 0
 const itWorks = () => works.get() || works.set(performance.now())
+// Choosing with a switch takes two presses at the right moment, which is proof enough.
+export const hasToShow = () => works.set(settings.get().mode === 'switch' ? performance.now() : 0)
 
 const screens = []
 const dialogs = [] // cover every screen, also one that opens later
@@ -58,7 +60,11 @@ const listenToClicks = () =>
     },
     pointerup: ({ pointerId }) => fingers.delete(pointerId),
     pointercancel: ({ pointerId }) => fingers.delete(pointerId),
-    click: ({ pointerId }) => isOwn || (begunAt = downAt[pointerId] ?? performance.now()),
+    click({ pointerId }) {
+      if (isOwn) return
+      begunAt = downAt[pointerId] ?? performance.now()
+      delete downAt[pointerId]
+    },
   })
 
 // For what comes up by itself. Whatever was begun within its first second was meant for what was there before: a hand
@@ -105,8 +111,7 @@ export function startInput(mode) {
   fingers.clear()
   closed = false
   scanning = modes[mode].scanning
-  works.set(0)
-  if (mode === 'switch') itWorks() // choosing with a switch takes two presses at the right moment, which is proof enough
+  hasToShow()
   scanLater()
   showRing(mode !== 'touch')
   const stops = [
