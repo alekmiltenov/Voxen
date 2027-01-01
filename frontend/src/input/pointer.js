@@ -8,16 +8,18 @@ export function listen(handlers) {
   return () => each('removeEventListener')
 }
 
-// Browsers also report a movement when the page moves under a pointer that lies still.
+// Gives the place where the pointer was before, if it has moved. Browsers also report a movement when the page moves
+// under a pointer that lies still.
 function createMovement() {
-  let x, y
-  return (event) => {
-    const moved = x !== undefined && (event.clientX !== x || event.clientY !== y)
-    x = event.clientX
-    y = event.clientY
-    return moved
+  let last
+  return ({ clientX: x, clientY: y }) => {
+    const before = last
+    last = [x, y]
+    return before && (before[0] !== x || before[1] !== y) ? before : null
   }
 }
+
+const isInside = ([x, y], { left, right, top, bottom }) => x >= left && x <= right && y >= top && y <= bottom
 
 let byHand = false // a helper uses the settings with a finger. Kept while another input is tried
 let tapped = false // the last button was chosen with a finger, not by a sensor or a key
@@ -58,17 +60,8 @@ export function listenToSwitch(press) {
 export function watchPointer(act, showProgress, showRing, onUse) {
   const hasMoved = createMovement()
   let tile = null
-  let place = [0, 0] // of the pointer
-  let done = null // where it was selected last
   let frame
   let isFinger = false
-
-  // The pointer has to leave this place first, and also the tile that has come up there since then.
-  function isStillThere([x, y], next) {
-    const { box, place } = done
-    if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return true
-    return !!next && next === document.elementFromPoint(...place)?.closest('button')
-  }
 
   function leave() {
     if (!tile) return
@@ -87,7 +80,6 @@ export function watchPointer(act, showProgress, showRing, onUse) {
     showProgress(progress)
     if (progress < 1) return (frame = requestAnimationFrame(() => rest(since, now, rested)))
     const target = tile
-    done = { box: target.getBoundingClientRect(), place }
     leave()
     act(() => target.click(), since)
   }
@@ -97,17 +89,15 @@ export function watchPointer(act, showProgress, showRing, onUse) {
 
   const stop = listen({
     pointermove: (event) => {
-      if (!hasMoved(event)) return
+      const before = hasMoved(event)
+      if (!before) return
       noticeUse(event)
       if (!settings.get().rest || event.pointerType !== 'mouse') return
-      const now = [event.clientX, event.clientY]
       const next = event.target.closest('button:not(:disabled)')
-      if (done && isStillThere(now, next)) return
-      done = null
-      place = now
       if (next === tile) return
       leave()
-      if (!next) return
+      // It has to come from outside. Otherwise the tile was selected already, or has come up under the pointer.
+      if (!next || isInside(before, next.getBoundingClientRect())) return
       tile = next
       showRing(true)
       tile.focus()
@@ -121,7 +111,12 @@ export function watchPointer(act, showProgress, showRing, onUse) {
       leave()
       if (settings.get().mode === 'touch') showRing(false)
     },
-    pointerout: (event) => !event.relatedTarget && leave(),
+    pointerout: (event) => {
+      if (event.relatedTarget) return
+      leave()
+      hasMoved({}) // out of the window, so that the next place is a new one
+    },
+    wheel: leave,
     visibilitychange: () => document.hidden && leave(),
   })
   return () => {

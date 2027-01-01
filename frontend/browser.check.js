@@ -71,12 +71,13 @@ const missed = (page, reached) =>
 async function wearHeadset(page) {
   const address = page.url()
   await page.goto('about:blank') // nothing that was asked before gets an answer now
+  let socket // the newest one
   let connect
   const connected = new Promise((resolve) => (connect = resolve))
-  await page.context().routeWebSocket(/ws\/head/, connect)
+  await page.context().routeWebSocket(/ws\/head/, (opened) => connect((socket = opened)))
   await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
   await page.goto(address)
-  const socket = await connected
+  await connected
   return async (command, ms) => {
     for (let passed = 0; passed < ms; passed += 50) {
       socket.send(JSON.stringify({ command }))
@@ -389,8 +390,8 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   await page.keyboard.press('Enter')
   await close.tap()
   await page.keyboard.down('Escape')
+  await page.mouse.move(5, 5)
   await page.mouse.move(x + 20, y + 20)
-  await page.mouse.move(x + 21, y + 20)
   await page.clock.runFor(900)
   await touch(page, x + 20, y + 20, 500, () => page.keyboard.press('Enter'))
   await page.clock.runFor(3000)
@@ -398,6 +399,87 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   assert.equal(await close.count(), 1)
   await page.keyboard.press('Enter')
   await close.waitFor({ state: 'detached', timeout: 2000 })
+})
+
+test('scrolling ends the rest of a pointer, because the tile moves away', async () => {
+  const page = await open('settings/control', { rest: true }, sizes.small)
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).hover()
+  await page.clock.runFor(300)
+  await page.mouse.wheel(0, 150)
+  await page.waitForFunction(() => scrollY > 0)
+  await page.clock.runFor(3000)
+  assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+})
+
+describe('what was there before a sentence that nobody could hear does not close it', () => {
+  // The browser refuses to say it when the test calls page.refuse().
+  async function openWithSentence(screen, settings, prepare = () => {}) {
+    const page = await open('speak', { rest: true, ...settings })
+    await prepare(page)
+    await page.evaluate(() => (speechSynthesis.speak = (words) => (window.refuse = () => words.onerror({ error: 'not-allowed' }))))
+    for (const name of ['I need', 'Speak']) await page.getByRole('button', { name, exact: true }).click()
+    page.refuse = async () => {
+      await page.evaluate(() => window.refuse())
+      await dialog(page, 'I need')
+    }
+    await page.evaluate((screen) => (location.hash = `#/${screen}`), screen)
+    return page
+  }
+
+  test('a finger, also if the question goes away meanwhile', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.clock.runFor(29000)
+    await page.refuse()
+    const close = page.getByRole('button', { name: 'Close' })
+    const { x, y } = await close.boundingBox()
+    await touch(page, x + 20, y + 20, 2000, () => {})
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+    assert.equal(await close.count(), 1)
+  })
+
+  test('a pointer that only trembles', async () => {
+    const page = await openWithSentence('')
+    await page.mouse.move(5, 5)
+    await page.mouse.move(500, 690) // where "Close" comes up
+    await page.refuse()
+    const box = await page.getByRole('button', { name: 'Close' }).boundingBox()
+    assert.ok(box.x < 500 && box.x + box.width > 510 && box.y < 690 && box.y + box.height > 690)
+    await page.clock.runFor(2000)
+    for (const x of [501, 502, 501]) {
+      await page.mouse.move(x, 690)
+      await page.clock.runFor(2000)
+    }
+    assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('a tilt, also if the head is back in use only now', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' }, async (page) => (page.hold = await wearHeadset(page)))
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.clock.runFor(28000)
+    await page.refuse()
+    await page.hold('RIGHT', 6000)
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+    assert.equal(await page.locator('.large-text').count(), 1)
+    await page.hold('CENTER', 300)
+    await page.hold('RIGHT', 1500)
+    assert.equal(await page.locator('.large-text').count(), 0)
+  })
+
+  test('a pointer that rests in a question', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.mouse.move(6, 6)
+    await page.mouse.move(5, 5)
+    await page.getByRole('button', { name: 'Yes, keep it' }).hover()
+    await page.clock.runFor(500)
+    await page.refuse()
+    await page.clock.runFor(3000)
+    await page.keyboard.press('Escape')
+    await page.locator('.large-text', { hasText: 'I need' }).waitFor({ state: 'detached', timeout: 2000 })
+    assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+  })
 })
 
 test('a sentence that the browser refuses to say is shown large', async () => {
