@@ -66,7 +66,7 @@ how far a person can look or turn.
   </tr>
 </table>
 
-- **Speak**: builds a sentence word by word. The next word is usually already there.
+- **Speak**: builds a sentence word by word. The next word is often already there.
 - **Phrases**: whole sentences, spoken at once. A helper can add their own. **Food & drink** has its own screen.
 - **Keyboard**: letters with suggestions for everything else.
 - **Pain**: shows where it hurts and how much.
@@ -79,9 +79,9 @@ how far a person can look or turn.
 Every word that does not have to be spelled saves many small movements. So Voxen blends three sources: what people
 commonly say with a communication aid, a language model that runs on the computer, and what this person has said before.
 
-How often the wanted word is already on the screen, for someone Voxen does not know yet:
+For someone Voxen does not know yet:
 
-| | |
+| | The wanted word is on the screen |
 | --- | --- |
 | **Speak**: among the 8 next words | **57%** of the time |
 | **Keyboard**: among the 4 suggestions, after typing one letter | **83%** of the time |
