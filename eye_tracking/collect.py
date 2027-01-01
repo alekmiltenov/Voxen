@@ -164,9 +164,10 @@ def main() -> None:
                 cnt = get_counts(conn, start_id)
                 banner = "deleted last" if deleted else "nothing to undo"
                 banner_ts = now
+    except KeyboardInterrupt:
+        pass
     finally:
-        if pending > 0:
-            conn.commit()
+        conn.commit()
         conn.close()
         cv2.destroyAllWindows()
         print(f"Done — {USER_DB}")

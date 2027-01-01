@@ -285,3 +285,40 @@ def test_preview_frames_needs_no_proxy_and_ignores_text(monkeypatch):
 
     assert bgr.shape == (64, 64, 3)
     assert bgr.dtype == np.uint8
+
+
+def test_collect_ends_quietly_on_ctrl_c_and_saves_recorded_pictures(tmp_path, monkeypatch):
+    db_path = tmp_path / "gaze.db"
+    frame = np.full((64, 64, 3), 100, dtype=np.uint8)
+
+    def interrupted_frames(_url):
+        yield frame
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(collect, "USER_DB", db_path)
+    monkeypatch.setattr(collect, "preview_frames", interrupted_frames)
+    monkeypatch.setattr(collect.cv2, "imshow", lambda *_args: None)
+    monkeypatch.setattr(collect.cv2, "destroyAllWindows", lambda: None)
+    monkeypatch.setattr(collect.cv2, "waitKey", lambda _ms: ord("1"))
+
+    collect.main()
+
+    conn = collect.init_db(db_path)
+    assert collect.get_counts(conn) == {1: 1}
+    conn.close()
+
+
+def test_predict_ends_quietly_on_ctrl_c(monkeypatch):
+    closed = []
+
+    def interrupted_frames(_url):
+        raise KeyboardInterrupt
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(live_predict, "load_model", lambda: model.EyeTrackCNN().eval())
+    monkeypatch.setattr(live_predict, "preview_frames", interrupted_frames)
+    monkeypatch.setattr(live_predict.cv2, "destroyAllWindows", lambda: closed.append(True))
+
+    live_predict.main()
+
+    assert closed == [True]

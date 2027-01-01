@@ -41,6 +41,8 @@ def main() -> None:
             cv2.imshow("Voxen — predict", draw(bgr, label, conf))
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break
+    except KeyboardInterrupt:
+        pass
     finally:
         cv2.destroyAllWindows()
 
