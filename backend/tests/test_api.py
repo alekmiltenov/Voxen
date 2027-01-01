@@ -16,7 +16,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "load_dotenv", lambda path: None)
     monkeypatch.setattr(main, "DATA", tmp_path)
     monkeypatch.setattr(streams, "DATA", tmp_path)
-    monkeypatch.setattr(gaze, "load", lambda: lambda jpeg: (1, "LEFT", 0.95))
+    monkeypatch.setattr(
+        gaze, "load", lambda: (lambda jpeg: (1, "LEFT", 0.95, None), "test")
+    )
     monkeypatch.setattr(suggestions, "LanguageModel", lambda: None)
     with TestClient(
         main.app,
@@ -168,15 +170,15 @@ def test_head(client):
                 imu.send_json({"x": x, "y": y})
                 assert out.receive_json()["command"] == command
             assert client.post("/api/head/recenter").json()["x"] == 0.25
-            assert out.receive_json()["command"] is None
+            assert out.receive_json()["command"] == "NONE"
             imu.send_json({"x": 0.5, "y": -0.2})
             assert out.receive_json()["command"] is None
             imu.send_json({"x": -0.5, "y": -0.2})
             assert out.receive_json()["command"] == "LEFT"
-            assert out.receive_json()["command"] is None
+            assert out.receive_json()["command"] == "NONE"
             imu.send_json({"x": 1, "y": 0})
             assert out.receive_json()["command"] == "RIGHT"
-        assert out.receive_json()["command"] is None
+        assert out.receive_json()["command"] == "NONE"
 
 
 def test_camera(client):
@@ -225,7 +227,7 @@ def test_reconnect(client):
         old.send_json({"x": 1, "y": 0})
         assert out.receive_json()["command"] == "RIGHT"
         with client.websocket_connect("/ws/esp32/imu") as new:
-            assert out.receive_json()["command"] is None
+            assert out.receive_json()["command"] == "NONE"
             new.send_json({"x": -1, "y": 0})
             assert out.receive_json()["command"] == "LEFT"
             old.close()

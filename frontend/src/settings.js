@@ -63,17 +63,26 @@ export const useSettings = () => useStore(settings)
 export const change = (part) => settings.set({ ...settings.get(), ...part })
 
 // For a change that could lock somebody out, see KeepMode.jsx. undo() takes back what is not in these settings.
-let undoing
-export function tryOut(part, undo) {
+let undoing, confirming
+export function confirm() {
+  if (confirming) return confirming(finishTrial)
+  finishTrial()
+}
+function finishTrial() {
+  confirming = undoing = null
+  change({ before: '' })
+}
+export function tryOut(part, undo, onConfirm) {
   const now = settings.get()
   const text = JSON.stringify(now)
   if (!undo && JSON.stringify({ ...now, ...part }) === text) return
+  confirming = onConfirm
   undoing = undo
   change({ ...part, before: now.before || text })
 }
 export function goBack() {
   undoing?.()
-  undoing = null
+  confirming = undoing = null
   settings.set(restore(settings.get()))
 }
 

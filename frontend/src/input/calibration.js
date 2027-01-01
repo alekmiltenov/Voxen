@@ -5,7 +5,7 @@ export const steps = ['CENTER', 'LEFT', 'RIGHT', 'UP', 'DOWN']
 export const names = { CENTER: 'Middle', LEFT: 'Left', RIGHT: 'Right', UP: 'Up', DOWN: 'Down', BLINK: 'Blink' }
 const axes = { LEFT: ['x', -1], RIGHT: ['x', 1], UP: ['y', -1], DOWN: ['y', 1] }
 
-export function median(values) {
+function median(values) {
   const sorted = values.toSorted((a, b) => a - b)
   const half = Math.floor(sorted.length / 2)
   return (sorted[half] + sorted[sorted.length - 1 - half]) / 2
@@ -94,7 +94,7 @@ export function createBlink() {
     wasOpen = false
     shutAt = undefined
   }
-  return (eyes, time, lids) => {
+  function check(eyes, time, lids) {
     if (!eyes || time - last > 200) forget()
     last = time
     if (!eyes) return false
@@ -112,4 +112,6 @@ export function createBlink() {
     shutAt = undefined
     return duration >= 300 && duration <= 1500 ? duration : false
   }
+  check.isPending = () => shutAt !== undefined && last - shutAt < 1500
+  return check
 }

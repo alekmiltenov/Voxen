@@ -3,6 +3,7 @@ import { createStore } from '../store.js'
 import { createEngine } from './engine.js'
 import { listen, listenToSwitch, watchPointer } from './pointer.js'
 import { modes, sources } from './sources.js'
+import { isBlinking } from './webcam.js'
 
 // From sensors, keys and switches to the screen that is on top.
 //
@@ -17,6 +18,8 @@ const KEYS = { ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown:
 export const signal = createStore(true) // false while the chosen sensor is not heard
 export const works = createStore(0) // since when it is known that the chosen input works, or 0
 const itWorks = () => works.get() || works.set(performance.now())
+// Choosing with a switch takes two presses at the right moment, which is proof enough.
+export const hasToShow = () => works.set(settings.get().mode === 'switch' ? performance.now() : 0)
 
 const screens = []
 const dialogs = [] // cover every screen, also one that opens later
@@ -57,14 +60,18 @@ const listenToClicks = () =>
     },
     pointerup: ({ pointerId }) => fingers.delete(pointerId),
     pointercancel: ({ pointerId }) => fingers.delete(pointerId),
-    click: ({ pointerId }) => isOwn || (begunAt = downAt[pointerId] ?? performance.now()),
+    click({ pointerId }) {
+      if (isOwn) return
+      begunAt = downAt[pointerId] ?? performance.now()
+      delete downAt[pointerId]
+    },
   })
 
 // For what comes up by itself. Whatever was begun within its first second was meant for what was there before: a hand
 // shakes, or was a little late.
 export const SETTLED_MS = 1000
 export const isMeantFor = (shownAt, since = begunAt) => since >= shownAt + SETTLED_MS
-export const isSelecting = () => fingers.size > 0 || progress.sensor > 0 || progress.pointer > 0
+export const isSelecting = () => fingers.size > 0 || progress.sensor > 0 || progress.pointer > 0 || isBlinking()
 
 function send(command, since) {
   if (command === 'BACK' || !isTyping()) act(() => toTop(command), since)
@@ -104,8 +111,7 @@ export function startInput(mode) {
   fingers.clear()
   closed = false
   scanning = modes[mode].scanning
-  works.set(0)
-  if (mode === 'switch') itWorks() // choosing with a switch takes two presses at the right moment, which is proof enough
+  hasToShow()
   scanLater()
   showRing(mode !== 'touch')
   const stops = [
@@ -137,7 +143,7 @@ function listenToSensor(mode) {
       scanLater()
     }
     const pressed = sources[mode].camera && direction === 'BLINK'
-    const heard = DIRECTIONS.includes(direction) || pressed || closed
+    const heard = DIRECTIONS.includes(direction) || pressed || direction === 'CLOSED'
     if (heard) {
       signal.set(true)
       waitForSilence()

@@ -5,7 +5,7 @@ export function Tile({ icon: Icon, label, detail, tone, wide, ...button }) {
       <span className="tile-face">
         {Icon && <Icon className="tile-icon" aria-hidden />}
         <span className="tile-text">
-          <span className="tile-label" data-long={/\S{13}/.test(label) || undefined}>{label}</span>{' '}
+          <span className="tile-label" data-long={/.{41}/.test(label) ? 'text' : /\S{13}/.test(label) ? 'word' : undefined}>{label}</span>{' '}
           {detail && <span className="tile-detail">{detail}</span>}
         </span>
       </span>

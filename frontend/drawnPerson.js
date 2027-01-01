@@ -1,6 +1,6 @@
 // A person for webcam.check.js, who sits in front of a webcam that is not there. The face is drawn and belongs to nobody,
 // but the face model takes it for a real one. The person does what the guided calibration asks. Otherwise they look or
-// turn to window.goal, and window.blink() closes their eyes for half a second.
+// turn to window.goal, and window.blink() closes their eyes for half a second. With window.isAway nobody sits there.
 //
 // One function, because the browser gets a copy of it.
 export function drawnPerson() {
@@ -39,6 +39,7 @@ export function drawnPerson() {
 
     c.fillStyle = '#8295a0'
     c.fillRect(0, 0, 640, 480)
+    if (window.isAway) return
     oval('#3a2a20', 218, 122, 150) // hair
     oval('#dfb090', 240, 104, 142)
     fill('#3a2a20', [...curve((t, arc) => [-104 + 208 * t, -84 - 26 * arc]), [104, -142], [-104, -142]])

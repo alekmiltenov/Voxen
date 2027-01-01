@@ -6,6 +6,7 @@ import sqlite3
 import time
 from itertools import cycle
 from pathlib import Path
+from urllib.request import urlopen
 
 from websockets.sync.client import connect
 
@@ -19,6 +20,9 @@ TILTS = {
 
 
 def play(url, direction):
+    import cv2
+    import numpy as np
+
     from eye_tracking.model import LABELS
 
     path = Path(__file__).resolve().parents[1] / "eye_tracking" / "training_data.db"
@@ -37,6 +41,11 @@ def play(url, direction):
         }
     finally:
         db.close()
+    # The sample database has no closed eyes. Use a dark frame for this step.
+    frames["CLOSED"] = cycle(
+        [cv2.imencode(".jpg", np.zeros((64, 64), np.uint8))[1].tobytes()]
+    )
+    status = url.replace("ws", "http", 1) + "/api/calibration"
     sequence = (
         [direction]
         if direction
@@ -49,7 +58,9 @@ def play(url, direction):
         for name in cycle(sequence):
             x, y = TILTS[name]
             for _ in range(15):
-                camera.send(next(frames[name]))
+                with urlopen(status, timeout=2) as response:
+                    target = json.load(response)["target"]
+                camera.send(next(frames[target or name]))
                 imu.send(json.dumps({"x": x, "y": y, "z": (1 - x * x - y * y) ** 0.5}))
                 time.sleep(0.1)
 

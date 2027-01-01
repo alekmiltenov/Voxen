@@ -11,9 +11,9 @@ import { startSiren } from './siren.js'
 // Covers everything from the choice of Emergency until somebody cancels or closes it.
 export function Alarm() {
   const { step, left, text, why, isSent, isLoud } = useStore(alarm)
-  const [silence, setSilence] = useState('')
+  const [{ isSirenOn, silence }, setSiren] = useState({ isSirenOn: false, silence: '' })
   useEffect(() => {
-    if (isLoud) return startSiren(setSilence)
+    if (isLoud) return startSiren(setSiren)
   }, [isLoud])
 
   const isSending = step === 'sending'
@@ -34,7 +34,7 @@ export function Alarm() {
       <div className="alarm-news" role={step === 'countdown' ? 'timer' : 'alert'}>
         <p>{{ countdown: `SMS in ${left} s`, sending: 'Sending the SMS…', done: text }[step]}</p>
         {why && <p>{why}</p>}
-        {step === 'done' && !isSent && <p>Call for help out loud{isLoud && ', the siren keeps going'}</p>}
+        {step === 'done' && !isSent && <p>Call for help out loud{isLoud && isSirenOn && ', the siren keeps going'}</p>}
         {isLoud && silence && <p>{silence}</p>}
       </div>
       <Rows rows={rows} nav={nav} />

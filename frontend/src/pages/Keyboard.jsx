@@ -1,9 +1,10 @@
 import { Delete, Volume2 } from 'lucide-react'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { MessageBar } from '../components/MessageBar.jsx'
 import { Screen } from '../components/Screen.jsx'
 import { Rows } from '../components/Tile.jsx'
 import { useClear } from '../components/useClear.js'
+import { modes } from '../input/sources.js'
 import { inRows, LAST, useColumns, useScreen } from '../navigation/useScreen.js'
 import { settings } from '../settings.js'
 import { useStore } from '../store.js'
@@ -29,6 +30,7 @@ const KEY_NAMES = { "'": 'Apostrophe', ',': 'Comma', '.': 'Full stop', '?': 'Que
 export default function Keyboard() {
   const text = useStore(message)
   const [numbers, setNumbers] = useState(false)
+  const root = useRef(null)
   const { list, isBasic, loading } = useSuggestions(text, 4)
   const keyColumns = useColumns(10, 5, 4)
   const suggestionColumns = useColumns(4, 4, 2)
@@ -44,12 +46,15 @@ export default function Keyboard() {
     learn(trimmed)
   }
 
+  const isCovered = () => !!root.current?.closest('[inert]')
+  const isScanning = () => !!modes[settings.get().mode].scanning
+
   const onKeyDown = useEffectEvent((event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if (isCovered() || event.ctrlKey || event.metaKey || event.altKey) return
     if (event.key === 'Backspace') {
       event.preventDefault()
       message.set(text.slice(0, -1))
-    } else if (event.key === ' ' && settings.get().mode !== 'switch') {
+    } else if (event.key === ' ' && !isScanning()) {
       event.preventDefault()
       type(' ')
     } else if (event.key.length === 1 && event.key !== ' ') {
@@ -59,10 +64,11 @@ export default function Keyboard() {
   })
 
   const onKeyUp = useEffectEvent((event) => {
-    if (event.key === ' ' && settings.get().mode !== 'switch') event.preventDefault()
+    if (!isCovered() && event.key === ' ' && !isScanning()) event.preventDefault()
   })
 
   const onPaste = useEffectEvent((event) => {
+    if (isCovered()) return
     const pasted = event.clipboardData?.getData('text')?.replace(/\s+/g, ' ').trim()
     if (!pasted) return
     event.preventDefault()
@@ -112,7 +118,7 @@ export default function Keyboard() {
   const nav = useScreen(rows, { back: LAST, start: 'word0' })
 
   return (
-    <Screen title="Keyboard" nav={nav} note={isBasic ? 'Basic suggestions' : ''} className="keyboard">
+    <Screen ref={root} title="Keyboard" nav={nav} note={isBasic ? 'Basic suggestions' : ''} className="keyboard">
       <MessageBar text={text} placeholder="Type a letter or choose a word" />
       <Rows rows={rows} nav={nav} />
     </Screen>

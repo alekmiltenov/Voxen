@@ -3,6 +3,7 @@
 /* global buttons, nameOf */
 
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { after, describe, test } from 'node:test'
 import axe from 'axe-core'
 import { chromium } from 'playwright-core'
@@ -46,11 +47,15 @@ async function open(name, settings = {}, [width, height] = sizes.laptop) {
   }, { ...settings, ...before })
   await context.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('', 'NotAllowedError') }
+    window.ownPerformance = performance
   })
   const page = await context.newPage()
   page.errors = []
   page.on('pageerror', (error) => page.errors.push(error.message))
   await page.clock.install()
+  await page.addInitScript(() => { // the clock's own knows nothing about reloads
+    performance.getEntriesByType = (type) => window.ownPerformance.getEntriesByType(type)
+  })
   await page.goto(server.resolvedUrls.local[0] + '#/' + screen)
   await page.waitForSelector('[data-here]')
   // From now on time passes only when a test says so. Otherwise the result would depend on how busy the computer is.
@@ -236,8 +241,8 @@ describe('the alarm', { concurrency: true }, () => {
     'a double click': (page, emergency) => emergency.dblclick(),
     'a pointer that rests and drifts': async (page, emergency) => {
       const { x, y, width } = await emergency.boundingBox()
+      await page.mouse.move(5, 5)
       await page.mouse.move(x + width - 5, y + 40)
-      await page.mouse.move(x + width - 4, y + 40)
       await page.clock.runFor(1600)
       await page.mouse.move(x + width + 10, y + 40)
     },
@@ -303,11 +308,54 @@ describe('the alarm', { concurrency: true }, () => {
     await page.clock.runFor(60000)
     assert.deepEqual([await siren(page), requests.length], [undefined, 0])
 
+    const asked = page.waitForRequest(/emergency/)
     await tile(page, 'Try again').click()
     await page.getByText('Sending the SMS').waitFor()
+    await asked
     await page.reload()
     await page.getByText('Nobody knows whether the SMS went out').waitFor()
     assert.equal(requests.length, 1)
+  })
+
+  test('a copied tab shows nothing while the first is open, and restores after it closes', async () => {
+    async function duplicate(context, saved) {
+      const copy = await context.newPage()
+      copy.errors = []
+      copy.on('pageerror', (error) => copy.errors.push(error.message))
+      await copy.addInitScript((text) => sessionStorage.setItem('voxen-alarm', text), saved)
+      await copy.clock.install()
+      await copy.goto(server.resolvedUrls.local[0] + '#/')
+      await copy.locator('[data-here] >> visible=true').first().waitFor()
+      await copy.clock.pauseAt(await copy.evaluate(() => Date.now()))
+      return copy
+    }
+
+    const page = await open('')
+    const requests = await withServer(page, (route) => route.fulfill({ json: { message: 'SMS delivered' } }))
+    await tile(page, 'Emergency').click()
+    await page.clock.runFor(500)
+    const saved = await page.evaluate(() => sessionStorage.getItem('voxen-alarm'))
+
+    // While the first tab is still open, the copy cannot press Try again and clears its alarm.
+    const copy = await duplicate(page.context(), saved)
+    if (await tile(copy, 'Try again').count()) await tile(copy, 'Try again').click()
+    await copy.clock.runFor(1000)
+    assert.equal(await copy.locator('.alarm').count(), 0)
+    await page.clock.runFor(7000)
+    await page.getByText('SMS delivered').waitFor()
+    assert.equal(requests.length, 1)
+    assert.deepEqual(copy.errors, [])
+
+    // The first tab may have sent the SMS after it was copied, so after it closes the copy does not say "NOT sent".
+    const second = await open('SMS in 5 s')
+    const savedSecond = await second.evaluate(() => sessionStorage.getItem('voxen-alarm'))
+    const context = second.context()
+    await second.close()
+    const restored = await duplicate(context, savedSecond)
+    await restored.evaluate(async () => { while ((await navigator.locks.query()).pending.length); }) // closing takes real time
+    await restored.clock.runFor(2000)
+    await restored.getByText('Nobody knows whether the SMS went out').waitFor()
+    assert.deepEqual(restored.errors, [])
   })
 
   test('the address alone only asks', async () => {
@@ -326,14 +374,28 @@ describe('the alarm', { concurrency: true }, () => {
       window.AudioContext = class extends Loud { constructor() { super(); this.suspend() } }
     })
     await tile(page, 'Emergency').click()
-    await page.clock.runFor(1000)
+    await page.clock.runFor(7000)
+    await page.getByText('SMS was NOT sent').waitFor()
     await page.getByText('The browser stays silent until the first click or key').waitFor()
+    assert.doesNotMatch(await news(page), /the siren keeps going/)
     await page.mouse.click(5, 5)
     await page.waitForFunction(() => window.siren.state === 'running')
     await page.clock.runFor(8000)
     await page.getByText('This browser has no voice').waitFor()
+    assert.match(await news(page), /Call for help out loud, the siren keeps going/)
     assert.match(await news(page), /SMS was NOT sent/)
     assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('without a siren it does not claim the siren keeps going', async () => {
+    const page = await open('')
+    await page.evaluate(() => {
+      window.AudioContext = class { constructor() { throw new Error('blocked') } }
+    })
+    await tile(page, 'Emergency').click()
+    await page.clock.runFor(7000)
+    await page.getByText('This browser has no siren').waitFor()
+    assert.doesNotMatch(await news(page), /the siren keeps going/)
   })
 })
 
@@ -401,6 +463,16 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   await close.waitFor({ state: 'detached', timeout: 2000 })
 })
 
+test('a pointer that comes over the round corner of a tile selects it', async () => {
+  const page = await open('', { rest: true })
+  const { x, y } = await page.getByRole('button', { name: 'Phrases' }).boundingBox()
+  await page.mouse.move(5, 5)
+  await page.mouse.move(x + 2, y + 2)
+  await page.mouse.move(x + 40, y + 40)
+  await page.clock.runFor(3000)
+  assert.equal(await page.evaluate(() => location.hash), '#/phrases')
+})
+
 test('scrolling ends the rest of a pointer, because the tile moves away', async () => {
   const page = await open('settings/control', { rest: true }, sizes.small)
   await page.mouse.move(5, 5)
@@ -450,8 +522,25 @@ describe('what was there before a sentence that nobody could hear does not close
     for (const x of [501, 502, 501]) {
       await page.mouse.move(x, 690)
       await page.clock.runFor(2000)
+      await page.touchscreen.tap(700, 100) // a helper who touches the text
     }
     assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('closing it with a double tap keeps nothing that was being tried', async () => {
+    const page = await openWithSentence('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.mouse.move(6, 6)
+    await page.mouse.move(5, 5)
+    await page.getByRole('button', { name: 'Yes, keep it' }).waitFor({ timeout: 2000 })
+    await page.refuse()
+    await page.clock.runFor(1100)
+    const { x, y } = await page.getByRole('button', { name: 'Close' }).boundingBox()
+    await page.touchscreen.tap(x + 60, y + 40)
+    await page.touchscreen.tap(x + 60, y + 40)
+    await page.locator('.large-text', { hasText: 'I need' }).waitFor({ state: 'detached', timeout: 2000 })
+    const { mode, before } = await page.evaluate(() => JSON.parse(localStorage.voxen))
+    assert.ok(mode === 'head' || before)
   })
 
   test('a tilt, also if the head is back in use only now', async () => {
@@ -467,6 +556,18 @@ describe('what was there before a sentence that nobody could hear does not close
     assert.equal(await page.locator('.large-text').count(), 0)
   })
 
+  test('a tilt that began while the headset was lost', async () => {
+    const page = await openWithSentence('', { mode: 'head' }, async (page) => (page.hold = await wearHeadset(page)))
+    await page.hold('CENTER', 300)
+    await page.refuse()
+    await page.hold('CENTER', 100)
+    await page.clock.runFor(1000) // then the server says that the sensor is lost
+    await page.hold('NONE', 50)
+    await page.clock.runFor(1000)
+    await page.hold('RIGHT', 3000)
+    assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
   test('a pointer that rests in a question', async () => {
     const page = await openWithSentence('settings/control', { mode: 'head' })
     await page.getByRole('button', { name: 'Input: Touch' }).click()
@@ -478,7 +579,7 @@ describe('what was there before a sentence that nobody could hear does not close
     await page.clock.runFor(3000)
     await page.keyboard.press('Escape')
     await page.locator('.large-text', { hasText: 'I need' }).waitFor({ state: 'detached', timeout: 2000 })
-    assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 1)
   })
 })
 
@@ -573,6 +674,22 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     await hold('LEFT', 300)
     await hold('CENTER', 4000)
     assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+  })
+
+  test('every change has to show again that it works', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    const hold = await wearHeadset(page)
+    const yes = page.getByRole('button', { name: 'Yes, keep it' })
+    await page.getByRole('button', { name: 'Select with: Up' }).click()
+    await hold('LEFT', 300)
+    await yes.waitFor({ timeout: 2000 })
+    await page.getByRole('button', { name: 'No, go back' }).click()
+    await hold('CENTER', 300)
+    await page.getByRole('button', { name: 'Select with: Middle' }).click()
+    assert.equal(await yes.count(), 0)
+    await hold('LEFT', 300)
+    await hold('CENTER', 4000)
+    assert.equal(await yes.count(), 1)
   })
 
   test('one that works can be kept', async () => {
@@ -711,10 +828,41 @@ test('keyboard completes prefixes, speaks, and keeps the message across screens'
     await page.getByRole('button', { name }).click()
     assert.equal((await page.locator('.message').innerText()).trim(), text)
   }
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await page.keyboard.press('x')
+  await page.getByRole('button', { name: 'Delete letter' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0, 'something new was written since')
+  for (const key of 'I need water') await page.keyboard.press(key)
   await page.getByRole('button', { name: 'Back' }).click()
   await page.waitForSelector('.message')
   assert.equal((await page.locator('.message').innerText()).trim(), 'I need water')
   assert.deepEqual(page.errors, [])
+})
+
+test('keyboard ignores keys and paste while covered, and Space scans in Blink mode', async () => {
+  const page = await open('keyboard')
+  await page.evaluate(() => (speechSynthesis.speak = (utterance) => utterance.onerror?.({ error: 'not-allowed' })))
+  for (const key of ['h', 'i']) await page.keyboard.press(key)
+  await page.getByRole('button', { name: 'Speak', exact: true }).click()
+  const close = page.getByRole('button', { name: 'Close' })
+  await close.waitFor()
+  await page.clock.runFor(1100)
+  await page.keyboard.press('a')
+  await page.keyboard.press('Backspace')
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'extra')
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }))
+  })
+  await page.keyboard.press('Space')
+  await close.waitFor({ state: 'detached', timeout: 2000 })
+  assert.equal((await page.locator('.message').innerText()).trim(), 'Hi')
+
+  const blinking = await open('keyboard', { mode: 'blink', scanMs: SCAN_MS })
+  await blinking.keyboard.press('Space')
+  assert.equal((await blinking.locator('.message').innerText()).trim(), 'Type a letter or choose a word')
+  assert.deepEqual(page.errors, [])
+  assert.deepEqual(blinking.errors, [])
 })
 
 test('caregiver phrases, undo and pagination work on this device', async () => {
@@ -728,6 +876,58 @@ test('caregiver phrases, undo and pagination work on this device', async () => {
   await page.getByRole('button', { name: 'Next' }).click()
   await page.getByRole('button', { name: 'Open the window' }).click()
   assert.deepEqual(await page.evaluate(() => window.said), ['Open the window'])
+  assert.deepEqual(page.errors, [])
+})
+
+test('a long phrase fits on its tile, and on a phone at least its beginning', async () => {
+  for (const size of [sizes.laptop, sizes.phone]) {
+    const page = await open('phrases', {}, size)
+    await page.evaluate(() => localStorage.setItem('voxen-phrases', JSON.stringify(Array(12).fill('Please ask the nurse whether I can have my medicine before lunch today, yes'))))
+    await page.reload()
+    await page.locator('.tile').nth(11).waitFor()
+    const [tile, text] = await Promise.all(['.tile', '.tile-label'].map((part) => page.locator(part).first().boundingBox()))
+    assert.ok(text.y > tile.y, 'the beginning')
+    if (size === sizes.laptop) assert.ok(text.y + text.height < tile.y + tile.height, 'the end')
+  }
+})
+
+test('removing, undoing or importing while editing does not overwrite another phrase, and undo does not lose later changes', async () => {
+  const page = await open('settings/phrases')
+  // Removing an earlier phrase shifts the edited phrase's index, so Save updates the right one.
+  await page.getByRole('button', { name: 'Edit: Please come here' }).click()
+  await page.getByLabel('Edit phrase').fill('Please come now')
+  await page.getByRole('button', { name: 'Remove: I cannot breathe well' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  let items = await page.locator('.phrase-text').allInnerTexts()
+  assert.equal(items[0], 'Please come now')
+  assert.equal(items[1], 'I am not comfortable')
+
+  // Saving the edit was a later change, so Undo is no longer offered (it would have lost the edit).
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0)
+
+  // Removing a phrase and then adding a new one forgets Undo so the new phrase cannot be lost.
+  await page.getByRole('button', { name: 'Remove: Yes' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 1)
+  await page.getByLabel('New phrase').fill('Bring water')
+  await page.getByRole('button', { name: 'Add' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0)
+
+  // Undo while editing closes the editor instead of keeping a stale index.
+  await page.getByRole('button', { name: 'Remove: Hello' }).click()
+  await page.getByRole('button', { name: 'Edit: No' }).click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  assert.equal(await page.getByLabel('Edit phrase').count(), 0)
+
+  // Import while editing also closes the editor.
+  await page.getByRole('button', { name: 'Edit: Hello' }).click()
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'phrases.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('One\nTwo\n'),
+  })
+  await page.getByText('Two', { exact: true }).waitFor() // reading a file takes real time
+  assert.equal(await page.getByLabel('Edit phrase').count(), 0)
+  assert.deepEqual(await page.locator('.phrase-text').allInnerTexts(), ['One', 'Two'])
   assert.deepEqual(page.errors, [])
 })
 
@@ -753,6 +953,11 @@ test('scanning waits while a helper types, and goes on when the text field is fo
 
 test('voice settings load late voices and status reflects /api/health honestly', async () => {
   const page = await open('settings/voice')
+  await page.evaluate(() => {
+    speechSynthesis.getVoices = () => [{ voiceURI: 'online-en', name: 'Cloud', lang: 'en-US', localService: false }]
+    speechSynthesis.dispatchEvent(new Event('voiceschanged'))
+  })
+  await page.getByText('Needs an internet connection.').waitFor()
   await page.evaluate(() => {
     speechSynthesis.getVoices = () => [
       { voiceURI: 'bg', name: 'Ivan', lang: 'bg-BG', localService: true },
@@ -794,5 +999,45 @@ test('denied webcam access cannot trap someone in calibration or confirm blink b
   assert.equal(await page.getByText('Yes, keep it').count(), 0)
   await page.clock.runFor(41000)
   assert.equal(await page.getAttribute('.header [data-direct]', 'aria-label'), 'Settings. Input: Eyes')
+  assert.deepEqual(page.errors, [])
+})
+
+test('eye camera checks all six steps and drops an unanswered trial', async () => {
+  const page = await open('settings/calibration')
+  await page.context().route('**/api/health', (route) => route.fulfill({ json: { gaze: 'ready' } }))
+  await page.context().route('**/api/calibration', (route) => route.fulfill({ json: {} }))
+  const commands = []
+  await page.context().routeWebSocket('**/ws/calibration', (socket) => {
+    socket.onMessage((data) => {
+      commands.push(JSON.parse(data))
+      socket.send(JSON.stringify({ trial: commands.length === 12 }))
+    })
+    socket.onClose(() => commands.push('closed'))
+  })
+  await page.reload()
+  await page.getByText('Calibrate eye camera').click({ timeout: 5000 })
+  const steps = ['CENTER', 'LEFT', 'RIGHT', 'UP', 'DOWN', 'CLOSED']
+  for (let i = 0; i < 40 && commands.length < 12; i++) await page.clock.runFor(1000)
+  assert.deepEqual(commands, [...steps, ...steps])
+  await page.getByText('No, go back').waitFor({ timeout: 3000 })
+  await page.clock.runFor(31000)
+  assert.equal(commands.at(-1), 'closed')
+  assert.equal((await saved(page)).before, '')
+  await page.close()
+})
+
+test('calibration guide offers Help by keys and switch, and begins again after closing the alarm', async () => {
+  const page = await open('settings/calibration', { mode: 'webcam' })
+  await page.getByText('Start calibration').click()
+  await page.locator('.guide').waitFor()
+  const help = page.locator('.guide button[data-tone=danger]', { hasText: 'Help' })
+  await help.waitFor({ timeout: 2000 })
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await page.getByText('SMS in 5 s').waitFor()
+  await page.clock.runFor(1100)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.locator('.alarm').waitFor({ state: 'detached', timeout: 2000 })
+  await page.locator('.guide').waitFor({ timeout: 2000 })
   assert.deepEqual(page.errors, [])
 })
