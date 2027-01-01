@@ -186,6 +186,7 @@ function headset(start, show, wait) {
       socket.send(JSON.stringify(step))
     }
     async function fail(message) {
+      wait.stop()
       stop()
       if (trial) {
         goBack()
@@ -203,9 +204,14 @@ function headset(start, show, wait) {
       if (answer.detail) return fail(answer.detail)
       if (answer.kept) {
         stop()
-        finish()
+        if (trial) finish()
+        else close()
         eyeNote.set(start === 'remove' ? 'Calibration removed.' : 'Calibration saved.')
       } else if (answer.trial) {
+        if (start === 'remove' && settings.get().mode !== 'eyeCamera') {
+          socket.send('"keep"')
+          return
+        }
         trial = true
         tryOut({ mode: 'eyeCamera' }, stop, (done) => {
           if (finish) return
@@ -226,6 +232,7 @@ function headset(start, show, wait) {
   begin()
   return () => {
     wait.stop()
+    quiet(false)
     if (!trial) stop()
   }
 }
@@ -282,7 +289,7 @@ export function Guide({ start }) {
       <p>{title}</p>
       <div className="guide-field">
         <h2 role="status">{text}</h2>
-        {!error && mark !== undefined && <strong data-point={at}>{mark}</strong>}
+        {(eye || !error) && mark !== undefined && <strong data-point={at}>{mark}</strong>}
       </div>
       <Rows rows={rows} nav={nav} />
     </div>

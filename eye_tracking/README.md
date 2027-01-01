@@ -6,7 +6,10 @@ A small network looks at one picture from the eye camera and says where the eye 
 
 Open Settings, Calibration and choose Calibrate eye camera. Follow the spoken directions for about 20 seconds.
 Then practise each direction and close your eyes. Try the controls and choose Yes, keep it within 30 seconds.
-Stopping or leaving the guide keeps the old calibration. You can remove it on the same page.
+Keep the same headset connected until you confirm. Each step needs ten pictures. If too few arrive, check
+the connection and choose Try again. Stopping or leaving the guide keeps the old calibration.
+You can remove it on the same page. Removal is immediate unless the eye camera uses that calibration to control the app.
+In that case you can try the controls for 30 seconds before deciding.
 
 Repeat when you put the headset back on or train a new model. Only the numbers from the pictures stay on this
 computer, in `data/calibration.json`. If practice still fails after checking the picture and adjusting the headset,

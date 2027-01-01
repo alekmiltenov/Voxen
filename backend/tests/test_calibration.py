@@ -1,7 +1,10 @@
+import asyncio
 import sqlite3
+from threading import Event
 
 import cv2
 import numpy as np
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -75,3 +78,89 @@ def test_closed_eyes_need_a_majority():
         camera.smooth(int(name == "LEFT"), name, 0.9)
     assert [sample["name"] for sample in seen] == ["NONE", "LEFT", "LEFT", "CLOSED"]
     assert seen[-1]["ready"]
+
+
+def test_too_few_pictures():
+    async def one():
+        yield np.zeros(2048)
+
+    camera = gaze.Camera({})
+    camera.vectors.items = one
+    with pytest.raises(ValueError, match="10 pictures"):
+        asyncio.run(gaze.step(camera, "CENTER", None))
+
+
+def test_changed_camera_cannot_keep(tmp_path, monkeypatch):
+    async def sample(camera, name, candidate):
+        return [np.eye(6, 2048)[gaze.NAMES.index(name)]] * 10
+
+    monkeypatch.setattr(gaze, "step", sample)
+    monkeypatch.setattr(gaze, "FILE", tmp_path / "calibration.json")
+    app = FastAPI()
+    app.include_router(gaze.router)
+    camera = app.state.camera = gaze.Camera({})
+    camera.status = "ready"
+    camera.weights = "test"
+    old = camera.calibration = object()
+    with TestClient(app) as client:
+        for replacement in (object(), None):
+            camera.owner = object()
+            with client.websocket_connect("/ws/calibration") as ws:
+                for step in gaze.STEPS * 2:
+                    ws.send_json(step)
+                    answer = ws.receive_json()
+                assert answer["trial"]
+                camera.owner = replacement
+                ws.send_json("keep")
+                assert "changed" in ws.receive_json()["detail"]
+            assert camera.calibration is old
+            assert not gaze.FILE.exists()
+
+
+def test_model_off():
+    app = FastAPI()
+    app.include_router(gaze.router)
+    app.state.camera = gaze.Camera({})
+    app.state.camera.status = "off"
+    with TestClient(app) as client, client.websocket_connect("/ws/calibration") as ws:
+        assert "model" in ws.receive_json()["detail"]
+
+
+def test_stop_releases_camera_before_step_finishes(monkeypatch):
+    started = Event()
+    stopped = Event()
+
+    async def record(*args):
+        started.set()
+        try:
+            await asyncio.sleep(5)
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(gaze, "step", record)
+    app = FastAPI()
+    app.include_router(gaze.router)
+    app.state.camera = gaze.Camera({})
+    app.state.camera.status = "ready"
+    with TestClient(app) as client, client.websocket_connect("/ws/calibration") as ws:
+        ws.send_json("CENTER")
+        assert started.wait(2)
+        ws.close()
+        assert stopped.wait(1)
+
+
+def test_remove_invalid_file_without_trial(tmp_path, monkeypatch):
+    path = tmp_path / "calibration.json"
+    path.write_text("broken")
+    monkeypatch.setattr(gaze, "FILE", path)
+    app = FastAPI()
+    app.include_router(gaze.router)
+    camera = app.state.camera = gaze.Camera({})
+    camera.status = "ready"
+    camera.repeat = True
+    camera.weights = "test"
+    with TestClient(app) as client, client.websocket_connect("/ws/calibration") as ws:
+        ws.send_json("remove")
+        assert ws.receive_json() == {"kept": True}
+        assert not path.exists()
+        assert not camera.repeat

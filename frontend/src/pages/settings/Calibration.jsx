@@ -102,7 +102,7 @@ export function Calibration({ tabs }) {
       ],
     },
     ...(cnn ? [
-      adjust('stable_window_size', 'Frames to compare', [3, 15, 1]),
+      adjust('stable_window_size', 'Frames to compare', [3, 15, cnn.stable_window_size % 2 ? 2 : 1]),
       adjust('min_confidence', 'Minimum confidence', [0.3, 0.95, 0.05], percent),
       adjust('low_conf_reset_frames', 'Unclear frames before reset', [1, 30, 1]),
       adjust('stale_timeout_ms', 'Time without a picture before reset', [300, 5000, 100], seconds),

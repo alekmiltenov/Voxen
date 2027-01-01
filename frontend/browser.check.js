@@ -1041,3 +1041,82 @@ test('calibration guide offers Help by keys and switch, and begins again after c
   await page.locator('.guide').waitFor({ timeout: 2000 })
   assert.deepEqual(page.errors, [])
 })
+
+test('eye camera can cancel Help and restart the guide', async () => {
+  const page = await open('settings/calibration', { mode: 'eyeCamera' })
+  await page.context().route('**/api/**', (route) => route.fulfill({ json: {} }))
+  const eyes = new Set()
+  const steps = []
+  await page.context().routeWebSocket('**/ws/predict', (socket) => {
+    eyes.add(socket)
+    socket.onClose(() => eyes.delete(socket))
+  })
+  await page.context().routeWebSocket('**/ws/calibration', (socket) => {
+    socket.onMessage((data) => steps.push(JSON.parse(data)))
+  })
+  await page.reload()
+  await page.getByText('Calibrate eye camera').click({ timeout: 5000 })
+  await page.getByText('Look at the middle').waitFor()
+  await page.locator('.guide').getByText('Help').click()
+  await page.getByText('SMS in 5 s').waitFor()
+  await page.clock.runFor(1100)
+  for (let i = 0; i < 40; i++) {
+    for (const eye of eyes) eye.send(JSON.stringify({ name: i < 10 ? 'CENTER' : 'RIGHT' }))
+    await page.clock.runFor(50)
+  }
+  await page.locator('.alarm').waitFor({ state: 'detached', timeout: 2000 })
+  await page.getByText('Look at the middle').waitFor({ timeout: 2000 })
+  assert.deepEqual(steps, ['CENTER', 'CENTER'])
+  await page.close()
+})
+
+test('removing eye calibration keeps the chosen head input without a trial', async () => {
+  const page = await open('settings/calibration', { mode: 'head' })
+  await page.context().route('**/api/health', (route) => route.fulfill({ json: {} }))
+  await page.context().route('**/api/calibration', (route) => route.fulfill({ json: { saved: true } }))
+  await page.context().routeWebSocket('**/ws/calibration', (socket) => {
+    socket.onMessage((data) => socket.send(JSON.stringify(JSON.parse(data) === 'remove' ? { trial: true } : { kept: true })))
+  })
+  await page.reload()
+  await page.getByText('Remove calibration').click({ timeout: 5000 })
+  await page.getByText('Calibration removed.').waitFor({ timeout: 2000 })
+  assert.deepEqual(await saved(page), { mode: 'head' })
+  await page.close()
+})
+
+test('lost connection during recognition leaves Try again available', async () => {
+  const page = await open('settings/calibration', { mode: 'webcam' })
+  await page.context().route('**/api/**', (route) => route.fulfill({ json: {} }))
+  let socket
+  await page.context().routeWebSocket('**/ws/calibration', (opened) => {
+    socket = opened
+    socket.onMessage(() => socket.send('{}'))
+  })
+  await page.reload()
+  await page.getByText('Allow camera access', { exact: false }).waitFor()
+  await page.getByText('Calibrate eye camera').click()
+  await page.getByText('Open your eyes').waitFor({ timeout: 3000 })
+  await page.clock.runFor(900)
+  await page.getByText('Recognized', { exact: true }).waitFor({ timeout: 3000 })
+  assert.equal(await page.locator('.guide-field strong').innerText({ timeout: 1500 }), '✓')
+  await socket.close()
+  await page.getByText('Try again', { exact: true }).waitFor({ timeout: 3000 })
+  await page.clock.runFor(1100)
+  assert.equal(await page.getByText('Try again', { exact: true }).count(), 1)
+  await page.clock.runFor(15000)
+  assert.equal(await page.locator('.guide').count(), 0)
+  await page.close()
+})
+
+test('old even frame counts can step to odd counts', async () => {
+  const page = await open('settings/calibration')
+  await page.context().route('**/api/**', (route) => route.fulfill({ json: { stable_window_size: 6 } }))
+  await page.reload()
+  await page.getByText('Show camera').click()
+  const card = page.locator('.card', { hasText: 'Frames to compare' })
+  for (const [button, value] of [[1, '7'], [0, '5'], [0, '3']]) {
+    await card.locator('button').nth(button).click()
+    assert.equal(await card.locator('output').innerText(), value)
+  }
+  await page.close()
+})
