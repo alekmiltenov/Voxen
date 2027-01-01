@@ -47,8 +47,8 @@ These numbers are for the person in the pictures: 2,214 pictures of one eye, mad
 line is the average of 99.7% one way and 94.7% the other.
 
 **After the headset was taken off, expect less.** We trained in the same way with older recordings of our team, which have
-four directions and are not in this folder (one day's pictures were mirrored first because left was on the other side that
-day; without that, the other days were 40%, 51% and 57% instead of 40%, 63% and 80%):
+four directions and are not in this folder. One day's pictures were mirrored first, because left was on the other side that day.
+Without that, the first line says 40%, 51% and 57%.
 
 | It learned from | Right on pictures of another sitting |
 | --- | --- |
@@ -56,8 +56,8 @@ day; without that, the other days were 40%, 51% and 57% instead of 40%, 63% and 
 | The pictures in this folder and the first sitting of that day | 64% and 99%, on two days |
 
 It depends on how the headset sits. That is why step 1 asks you to take it off in between. The finished model learns from
-both recordings and is usually better than the test: with two older sittings, the test said 57% and the finished model
-recognized 81% of a third sitting (do not count on that every time, it is one case).
+both recordings and is usually better than the test. In the one case we measured, the test said 57%, and the finished model
+recognized 81% of a third sitting.
 
 **Another eye needs its own recordings.** As a stand-in we mirrored 461 of the pictures. The model that comes with Voxen
 recognizes 52.9% of them. After training with them (one recording per direction), it recognized 98.7% of the other
@@ -68,7 +68,7 @@ mirrored one has the same camera, light and sitting.
 
 **It takes a closed eye for "down"** (95% of 259 older pictures), because it never learned what that is. A quick blink does not
 matter, since Voxen waits until several pictures agree. But a slow one, or resting the eyes, moves down. For this reason,
-Voxen selects with "right".
+Voxen selects with "right". Do not change that to "down", or resting the eyes presses whatever has the ring.
 
 <details>
 <summary>How this was measured, and which mistakes it makes</summary>
