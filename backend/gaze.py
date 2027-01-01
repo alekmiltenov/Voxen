@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.store import DATA
-from backend.streams import Sensor, Stream, latest, save
+from backend.streams import Sensor, Stream, duplex, latest, save
 
 router = APIRouter()
 NONE = {"name": "NONE", "label": 0, "confidence": 0.0, "ready": False}
@@ -254,7 +254,7 @@ async def step(camera, name, candidate):
     try:
         if candidate is None:
             await asyncio.sleep(2)  # Give the person time to look there.
-        async with asyncio.timeout(1.3 if candidate is None else 8):
+        async with asyncio.timeout(3 if candidate is None else 8):
             async for vector in camera.vectors.items():
                 samples.append(vector)
                 if candidate is None:
@@ -280,6 +280,22 @@ async def step(camera, name, candidate):
             if name == "CLOSED"
             else f"Looking {name.lower()} was not recognized."
         )
+    if len(samples) < 10:
+        raise ValueError(
+            "Check the headset connection and try again to get 10 pictures."
+        )
+    return samples
+
+
+async def connected_step(ws, camera, name, candidate):
+    # Stop waiting for pictures as soon as the guide closes or Help covers it.
+    samples = None
+
+    async def record():
+        nonlocal samples
+        samples = await step(camera, name, candidate)
+
+    await duplex(ws.receive(), record())
     return samples
 
 
@@ -288,7 +304,10 @@ async def calibrate(ws: WebSocket):
     await ws.accept()
     camera = ws.app.state.camera
     if camera.recording or camera.status != "ready":
-        await ws.send_json({"detail": "The eye camera is busy. Try again."})
+        detail = "The eye camera is busy. Try again."
+        if camera.status == "off":
+            detail = "The server could not load the eye camera model."
+        await ws.send_json({"detail": detail})
         await ws.close()
         return
     camera.recording = True
@@ -297,6 +316,11 @@ async def calibrate(ws: WebSocket):
         async with asyncio.timeout(15):
             command = await ws.receive_json()
         candidate = None
+        if command == "remove" and previous is None:
+            write(camera.weights, None)
+            camera.repeat = False
+            await ws.send_json({"kept": True})
+            return
         if command != "remove":
             owner = camera.owner
             groups = {}
@@ -306,7 +330,9 @@ async def calibrate(ws: WebSocket):
                         command = await ws.receive_json()
                 if command != name:
                     raise ValueError("Start calibration again.")
-                samples = await step(camera, name, candidate)
+                samples = await connected_step(ws, camera, name, candidate)
+                if samples is None:
+                    return
                 if camera.owner is not owner:
                     raise ValueError("The eye camera changed. Start again.")
                 if i < len(STEPS):
@@ -321,6 +347,10 @@ async def calibrate(ws: WebSocket):
             await ws.send_json({"trial": True})
             async with asyncio.timeout(30):
                 if await ws.receive_json() == "keep":
+                    if candidate is not None and (
+                        camera.owner is None or camera.owner is not owner
+                    ):
+                        raise ValueError("The eye camera changed. Start again.")
                     write(camera.weights, candidate)
                     previous = candidate
                     camera.saved = candidate is not None
