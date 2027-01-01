@@ -66,7 +66,7 @@ Errors always use a 4xx or 5xx status and `{"detail": "a sentence a person can r
 | --- | --- | --- |
 | `/ws/suggest` | both | app sends `{"id": 7, "words": ["I", "need"], "prefix": "", "top_k": 8}`, server answers `{"id": 7, "suggestions": [{"word": "water", "score": 0.4}]}`. `prefix` is the part of the next word typed so far, and only words that start with it come back. `id` returns unchanged, so a late answer can be recognized |
 | `/ws/predict` | to app | `{"name": "LEFT", "label": 1, "confidence": 0.93, "ready": true}` |
-| `/ws/head` | to app | `{"command": "LEFT" \| null, "timestamp": 0, "debug": {"x": 0, "y": 0, "z": 0}}` |
+| `/ws/head` | to app | `{"command": "LEFT" \| null, "timestamp": 0, "debug": {"x": 0, "y": 0, "z": 0}}`. `null` is an upright head, `"NONE"` a lost sensor |
 | `/ws/esp32/camera` | from ESP32 | one binary JPEG per message, optionally preceded by `{"t_capture_ms": 0}` |
 | `/ws/esp32/imu` | from ESP32 | `{"x": 0.0, "y": 0.0, "z": 1.0}` in g. Right is `+x`, down is `+y` |
 | `/ws/esp32/preview` | to tools | the newest camera JPEG, used to collect training data |
