@@ -135,3 +135,65 @@ test('a blink begun before the alarm countdown ends can finish Cancel in Blink m
   assert.deepEqual(gaze.problems, [])
   await gaze.close()
 })
+
+test('calibration problem screen accepts webcam input after one second when allowed, and resumes after an alarm', { timeout: 90000 }, async () => {
+  const waitFace = (page) =>
+    page.waitForFunction(() => performance.now() > 2000 && document.querySelector('.header [data-direct]') && !document.querySelector('[data-lost], .look-here'))
+
+  // Blink mode: always works on the problem screen, ignores blinks begun within its first second, and resumes after Help.
+  const page = await open('settings/calibration', { mode: 'blink', scanMs: 1500, blink: { lids: { open: 0.01, shut: 0.38 } } })
+  await waitFace(page)
+  await page.getByRole('button', { name: 'Start calibration' }).click()
+  await page.locator('.guide').waitFor()
+  // Keep eyes open during "Close your eyes" so calibration reaches the problem screen.
+  await page.getByText('Close your eyes').waitFor({ timeout: 10000 })
+  await page.keyboard.press('ArrowLeft') // pick Stop so a single blink would trigger it if not blocked
+  await page.evaluate(() => {
+    const id = setInterval(() => (window.goal = {}), 25)
+    window._stopHold = () => clearInterval(id)
+  })
+  await page.getByText('was not recognized').waitFor({ timeout: 10000 })
+  await page.evaluate(() => window._stopHold())
+  // A blink begun during the first second must not answer the problem screen.
+  await page.evaluate(() => window.blink())
+  assert.equal(await page.getByText('was not recognized').count(), 1)
+  // After one second, blink can pick Help, open the alarm, cancel it, and the guide begins again.
+  await page.waitForTimeout(1100)
+  await blinkAt(page, 'Help', () => !!document.querySelector('.alarm'))
+  await page.waitForTimeout(1200)
+  await page.evaluate(() => window.blink())
+  await page.locator('.alarm').waitFor({ state: 'detached', timeout: 5000 })
+  await page.getByText('Keep your eyes open').waitFor({ timeout: 10000 })
+  assert.deepEqual(page.problems, [])
+  await page.close()
+
+  // Eyes mode with a prior working calibration stays quiet while recording, then lets the user choose on the problem screen.
+  const pt = (x, y) => ({ x, y, dx: 0.002, dy: 0.002, open: 0.01 })
+  const calibrated = { CENTER: pt(0, 0), LEFT: pt(-0.06, 0), RIGHT: pt(0.06, 0), UP: pt(0, -0.06), DOWN: pt(0, 0.06) }
+  const gaze = await open('settings/calibration', { mode: 'webcam', webcam: { points: calibrated, lids: { open: 0.01, shut: 0.38 }, selectBy: 'RIGHT', holdMs: 600 } })
+  const movement = gaze.locator('.card', { hasText: 'Your movement' })
+  await movement.getByText('Middle').waitFor({ timeout: 15000 })
+  await gaze.locator('.look-here').waitFor({ state: 'detached', timeout: 10000 })
+  await gaze.getByRole('button', { name: 'Left', exact: true }).click()
+  await gaze.getByText('Look left').waitFor({ timeout: 10000 })
+  // Keep looking right during "Look left": quiet while recording (does not press Stop), and Left fails.
+  await gaze.evaluate(() => {
+    const id = setInterval(() => (window.goal = { lookX: 1 }), 25)
+    window._stopHold = () => clearInterval(id)
+  })
+  await gaze.getByText('was not recognized').waitFor({ timeout: 10000 })
+  // Still looking right from before the problem screen settled must not answer it.
+  await gaze.waitForTimeout(1500)
+  assert.equal(await gaze.getByText('was not recognized').count(), 1)
+  await gaze.evaluate(() => {
+    window._stopHold()
+    window.goal = {}
+  })
+  await movement.getByText('Middle').waitFor({ timeout: 5000 })
+  await gaze.waitForTimeout(400)
+  // Now a fresh look right selects Stop and closes the guide.
+  await gaze.evaluate(() => (window.goal = { lookX: 1 }))
+  await gaze.locator('.guide').waitFor({ state: 'detached', timeout: 6000 })
+  assert.deepEqual(gaze.problems, [])
+  await gaze.close()
+})

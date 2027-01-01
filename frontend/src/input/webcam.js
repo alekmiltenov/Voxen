@@ -24,8 +24,11 @@ const errors = {
 
 let hasMiddle = false // while a camera runs that tells directions
 let blinking = false // a blink that can still finish a selection
+let isQuiet = false // while the calibration guide records or practises
 let givesUp
 export const isBlinking = () => blinking
+export const quiet = (on) => (isQuiet = on)
+guide.subscribe(() => (isQuiet = !!guide.get()))
 export function centerAgain() {
   if (!hasMiddle) return
   centering.set(true)
@@ -70,9 +73,9 @@ function start(read, report, options) {
     const pressed = blink(point, time, lids)
     const closed = read === eyes && isClosed(point, lids)
     if (!points) {
-      blinking = !guide.get() && blink.isPending()
+      blinking = !isQuiet && blink.isPending()
       live.set({ ...point, pressed })
-      return report(guide.get() ? 'NONE' : pressed ? 'BLINK' : closed ? 'CLOSED' : 'CENTER', time, pressed)
+      return report(isQuiet ? 'NONE' : pressed ? 'BLINK' : closed ? 'CLOSED' : 'CENTER', time, pressed)
     }
 
     if (known !== options()) {
@@ -81,7 +84,7 @@ function start(read, report, options) {
       limits = thresholds(points, UNCALIBRATED)
       for (const direction in limits) limits[direction] *= size
     }
-    if (centering.get() && !guide.get()) {
+    if (centering.get() && !isQuiet) {
       blinking = false
       if (!closed) samples.push(point)
       if (samples.length < CENTER_SAMPLES) return report('CENTER') // it sees the face, but cannot tell a direction yet
@@ -92,7 +95,7 @@ function start(read, report, options) {
     const offset = middle.offset(point)
     const direction = closed ? 'NONE' : directionOf(offset, limits)
     live.set({ ...point, pressed, offset, limits, direction })
-    if (guide.get()) {
+    if (isQuiet) {
       blinking = false
       return report('NONE')
     }
@@ -139,7 +142,7 @@ function start(read, report, options) {
     look(performance.now())
     cameraError.set('')
     hasMiddle = !!options().points
-    if (!guide.get()) centerAgain()
+    if (!isQuiet) centerAgain()
   }
 
   // Somebody who controls Voxen with the camera cannot repair it. So it tries again until the camera is back.
