@@ -87,7 +87,7 @@ For someone Voxen does not know yet:
 | **Keyboard**: among the 4 suggestions, after typing one letter | **83%** of the time |
 
 <sub>[Measured](phrases/README.md) on 243 everyday sentences Voxen had never seen. Without the server it is 51% and 74%.
-It gets better with every sentence the person writes and speaks.</sub>
+Voxen learns the sentences that the person writes and speaks, so it gets better with time.</sub>
 
 ## How it works
 

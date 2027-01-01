@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 490" role="img" aria-labelledby="t d" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
 <title id="t">How Voxen works</title>
-<desc id="d">Looking, turning the head, blinking or pressing a switch reaches the app in the browser, which shows large tiles and says the sentence aloud. A server on the same computer adds next words, the headset and memory. Only the emergency SMS and the AI chat use the internet.</desc>
+<desc id="d">Looking, turning the head, blinking or pressing a switch reaches the app in the browser, which shows large tiles and says the sentence aloud. A server on the same computer adds next words, the headset and memory. Only the emergency SMS, the AI chat and online voices use the internet.</desc>
 <rect width="920" height="490" rx="20" fill="#0d0e11"/>
 <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#b9bec9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
 <text x="40" y="52" font-size="18" fill="#ffffff" text-anchor="start" font-weight="700">One small movement</text>

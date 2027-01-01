@@ -21,8 +21,13 @@ cd frontend
 npm run dev
 ```
 
-No headset? `.venv/bin/python -m backend.simulate` plays one while the server runs. The AI chat and the emergency SMS need
-keys: copy `.env.example` to `.env`. Everything else works without them.
+No headset? This plays one while the server runs:
+
+```bash
+.venv/bin/python -m backend.simulate        # on Windows: .venv\Scripts\python -m backend.simulate
+```
+
+The AI chat and the emergency SMS need keys: copy `.env.example` to `.env`. Everything else works without them.
 
 [docs/architecture.md](docs/architecture.md) shows how the parts fit together.
 
