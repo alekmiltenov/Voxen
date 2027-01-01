@@ -11,7 +11,7 @@ export function drawnPerson() {
 
   const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 480 })
   const c = canvas.getContext('2d')
-  navigator.mediaDevices.getUserMedia = async () => canvas.captureStream(25)
+  navigator.mediaDevices.getUserMedia = async () => (window.webcam = canvas.captureStream(25))
   setInterval(() => {
     for (const key in now) now[key] += ((window.goal[key] ?? resting[key]) - now[key]) * (key === 'lids' ? 0.6 : 0.35)
     const trembling = (size) => (Math.random() - 0.5) * size // nobody is perfectly still

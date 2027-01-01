@@ -150,7 +150,7 @@ async function run(start, show, wait) {
         show({ title: 'Calibration', message: text.CENTER, mark: '●', at: 'CENTER' })
         await wait(GET_THERE_MS)
         centerAgain()
-        if (centering.get() && !(await wait(FACE_MS, () => !centering.get()))) return false
+        if (centering.get() && !(await wait(FACE_MS, (point) => point && !centering.get()))) return false
       }
       quiet(false)
     }
