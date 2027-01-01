@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { showFocus, takeInput } from '../input/input.js'
+import { isTyping, showFocus, takeInput } from '../input/input.js'
+import { modes } from '../input/sources.js'
 import { useSettings } from '../settings.js'
 import { sayLabel } from '../talk/speak.js'
 import { move, pick, scan, settle, TURNS, usable } from './grid.js'
@@ -22,7 +23,8 @@ export function useGridNav(rows, { start, onBack, isDialog = false } = {}) {
   const elements = useRef(new Map())
   const reachable = usable(rows)
   const focus = settle(reachable, saved)
-  if (focus.id !== saved.id) setFocus(focus) // so that it does not jump back when the item returns
+  // Keeps the place as well: when the item disappears the focus stays near, and it does not jump back when it returns.
+  if (focus.id !== saved.id || focus.row !== saved.row || focus.col !== saved.col) setFocus(focus)
 
   const onCommand = useEffectEvent((command) => {
     if (command === 'BACK') return onBack?.()
@@ -30,6 +32,7 @@ export function useGridNav(rows, { start, onBack, isDialog = false } = {}) {
     if (!element) return
     const row = command === 'PRESS' && pick(reachable, focus)
     if (command === 'HERE') {
+      if (isTyping()) return
       element.focus()
       if (speakFocus) sayLabel(element.ariaLabel ?? element.innerText)
     } else if (row) setFocus(row)
@@ -49,7 +52,7 @@ export function useGridNav(rows, { start, onBack, isDialog = false } = {}) {
   useEffect(() => showFocus(), [focus.id, focus.picked, label])
 
   function here(id) {
-    if (mode !== 'switch' || focus.picked) return id === focus.id ? 'item' : undefined
+    if (!modes[mode].scanning || focus.picked) return id === focus.id ? 'item' : undefined
     return reachable[focus.row]?.some((item) => item.id === id) ? 'row' : undefined
   }
 
@@ -66,8 +69,8 @@ export function useGridNav(rows, { start, onBack, isDialog = false } = {}) {
         onFocus: () => id !== focus.id && setFocus({ id, picked: true }),
         onClick(event) {
           flash(event.currentTarget)
-          setFocus({ id, picked: true, turns: TURNS })
-          run()
+          setFocus(settle(reachable, { id, picked: true, turns: TURNS }))
+          run(event)
         },
       }
     },

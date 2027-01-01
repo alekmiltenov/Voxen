@@ -1,5 +1,4 @@
-import { Delete, Eraser, Keyboard, Undo2 } from 'lucide-react'
-import { useState } from 'react'
+import { Delete, Keyboard } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { inRows, useColumns, useScreen } from '../navigation/useScreen.js'
 import { useStore } from '../store.js'
@@ -9,12 +8,13 @@ import { addWord, deleteWord } from '../talk/text.js'
 import { MessageBar } from './MessageBar.jsx'
 import { Screen } from './Screen.jsx'
 import { Rows } from './Tile.jsx'
+import { useClear } from './useClear.js'
 
 // Makes a sentence out of suggested words. main is what to do with it: { label, icon, run(text) }.
 export function SentenceBuilder({ title, main, back }) {
   const navigate = useNavigate()
   const text = useStore(message)
-  const [cleared, setCleared] = useState('')
+  const clear = useClear(text)
   const isEmpty = !text.trim()
   const count = isEmpty ? 12 : 8
   const { list, isBasic } = useSuggestions(text, count)
@@ -30,9 +30,7 @@ export function SentenceBuilder({ title, main, back }) {
   const actions = [
     { id: 'main', label: main.label, icon: main.icon, tone: 'primary', disabled: isEmpty, run: () => main.run(text.trim()) },
     { id: 'delete', label: 'Delete word', icon: Delete, disabled: isEmpty, run: () => (deleteWord(text) ? message.set(deleteWord(text)) : change('')) },
-    isEmpty && cleared
-      ? { id: 'clear', label: 'Undo', icon: Undo2, run: () => change(cleared) }
-      : { id: 'clear', label: 'Clear', icon: Eraser, disabled: isEmpty, run: () => (setCleared(text), change('')) },
+    { ...clear, run: () => (clear.run(), nav.place('word0')) },
     { id: 'keyboard', label: 'Keyboard', icon: Keyboard, run: () => navigate('/keyboard') },
   ]
   // While the next words are on their way the tiles stay where they are, but do nothing.

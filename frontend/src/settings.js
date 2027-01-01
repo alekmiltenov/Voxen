@@ -22,8 +22,7 @@ export const limits = {
   steadyMs: [0, 800, 50],
   holdMs: [400, 4000, 200],
   repeatMs: [300, 2000, 100],
-  middle: [0, 1.5, 0.05],
-  shift: [-2, 2, 0.05],
+  size: [0.5, 1.5, 0.1],
   scanMs: [400, 5000, 200],
   restMs: [500, 5000, 250],
   rate: [0.5, 2, 0.1],
@@ -32,14 +31,16 @@ export const limits = {
 
 const allowed = {
   mode: Object.keys(modes),
-  selectBy: ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER'],
+  selectBy: ['LEFT', 'RIGHT', 'UP', 'DOWN', 'CENTER', 'BLINK'],
 }
 
 // Takes over what fits the defaults, so that old or damaged data cannot stop the app.
 export function clean(saved, standard = defaults, key) {
   if (Array.isArray(standard)) return Array.isArray(saved) ? saved : standard
   if (typeof standard === 'object') {
-    return Object.fromEntries(Object.entries(standard).map(([name, value]) => [name, clean(saved?.[name], value, name)]))
+    const result = Object.fromEntries(Object.entries(standard).map(([name, value]) => [name, clean(saved?.[name], value, name)]))
+    if (result.selectBy === 'BLINK' && !result.points) result.selectBy = standard.selectBy
+    return result
   }
   if (typeof saved !== typeof standard || (allowed[key] && !allowed[key].includes(saved))) return standard
   if (!limits[key]) return saved
@@ -61,9 +62,23 @@ export const settings = createSavedStore('voxen', restore)
 export const useSettings = () => useStore(settings)
 export const change = (part) => settings.set({ ...settings.get(), ...part })
 
-// For a change that could lock somebody out, see KeepMode.jsx.
-export function tryOut(part) {
-  const before = JSON.stringify(settings.get())
-  if (JSON.stringify({ ...settings.get(), ...part }) !== before) change({ ...part, before })
+// For a change that could lock somebody out, see KeepMode.jsx. undo() takes back what is not in these settings.
+let undoing
+export function tryOut(part, undo) {
+  const now = settings.get()
+  const text = JSON.stringify(now)
+  if (!undo && JSON.stringify({ ...now, ...part }) === text) return
+  undoing = undo
+  change({ ...part, before: now.before || text })
 }
-export const goBack = () => settings.set(restore(settings.get()))
+export function goBack() {
+  undoing?.()
+  undoing = null
+  settings.set(restore(settings.get()))
+}
+
+// Something that was measured. It stays, also if the change that is being tried goes back.
+export function keep(part) {
+  const { before } = settings.get()
+  change({ ...part, before: before && JSON.stringify({ ...JSON.parse(before), ...part }) })
+}

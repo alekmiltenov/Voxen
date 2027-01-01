@@ -8,7 +8,7 @@ export const unsaid = createStore(null)
 export const needsClick = createStore(false)
 
 const VOICES_MS = 2000 // some browsers load their voices late
-const voiceOf = window.speechSynthesis
+const voiceOf = globalThis.speechSynthesis
 let sentence // the one being spoken
 let waiting // the one that waits for the voices
 
@@ -19,16 +19,43 @@ if (voiceOf) {
   for (const event of ['pointerup', 'keyup']) addEventListener(event, () => needsClick.set(false))
 }
 
+export const voiceId = (voice) => voice.voiceURI || voice.name
+
+// English first, offline voices before online ones, then by name.
+export function sortVoices(voices) {
+  const seen = new Set()
+  const rank = (voice) => (voice.lang?.toLowerCase().startsWith('en') ? 0 : 2) + (voice.localService ? 0 : 1)
+  return voices
+    .filter((voice) => {
+      const id = voiceId(voice)
+      return id && !seen.has(id) && seen.add(id)
+    })
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+}
+
 function findVoices() {
   const voices = voiceOf?.getVoices() ?? []
   // The voices from the internet need it.
-  return navigator.onLine ? voices : voices.filter((voice) => voice.localService)
+  return globalThis.navigator?.onLine === false ? voices.filter((voice) => voice.localService) : voices
+}
+
+export const listVoices = () => sortVoices(findVoices())
+
+export function subscribeVoices(listener) {
+  voiceOf?.addEventListener('voiceschanged', listener)
+  addEventListener('online', listener)
+  addEventListener('offline', listener)
+  return () => {
+    voiceOf?.removeEventListener('voiceschanged', listener)
+    removeEventListener('online', listener)
+    removeEventListener('offline', listener)
+  }
 }
 
 function utterance(text, voices) {
   const { voice, rate, pitch } = settings.get()
   const english = voices.filter(({ lang }) => lang.startsWith('en'))
-  const chosen = voices.find(({ voiceURI }) => voiceURI === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? voices[0]
+  const chosen = voices.find((option) => voiceId(option) === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? sortVoices(voices)[0]
   return Object.assign(new SpeechSynthesisUtterance(text), { voice: chosen, lang: chosen.lang, rate, pitch })
 }
 
@@ -52,8 +79,8 @@ function say(text, voices, onSilent) {
   utter(words) // last, because Chrome can refuse before this returns
 }
 
-// onSilent(why) is called if nobody can hear it. Usually the sentence is then shown large, but not instead of a failed alert.
-export function speak(text, onSilent = (why) => unsaid.get()?.isAlert || unsaid.set({ text, why })) {
+// onSilent(why) is called if nobody can hear it. Usually the sentence is then shown large.
+export function speak(text, onSilent = (why) => unsaid.set({ text, why })) {
   const voices = findVoices()
   waiting = null
   if (voices.length || !voiceOf) return say(text, voices, onSilent)
@@ -61,6 +88,12 @@ export function speak(text, onSilent = (why) => unsaid.get()?.isAlert || unsaid.
   waiting = ready
   voiceOf.addEventListener('voiceschanged', ready, { once: true })
   setTimeout(ready, VOICES_MS)
+}
+
+// Stops the sentence, also one that still waits for the voices.
+export function hush() {
+  sentence = waiting = null
+  voiceOf?.cancel()
 }
 
 // For the spoken focus. It never interrupts a sentence.

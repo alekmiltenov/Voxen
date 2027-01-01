@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { alarm } from '../emergency/alarm.js'
+import { useSettings } from '../settings.js'
 import { useGridNav } from './useGridNav.js'
 
 // useGridNav with the header that every screen has: Back, the settings and Help. Give the result to <Screen>.
@@ -12,8 +14,9 @@ export function useScreen(rows, { back = '/', start = rows[0]?.[0]?.id, isHome =
   const { pathname } = useLocation()
   const goBack = () => navigate(back === LAST && !window.history.state?.idx ? '/' : back)
   const open = (path) => () => navigate(path, { replace: pathname.startsWith(path) })
-  const openSettings = open('/settings')
-  const header = [{ id: 'back', run: goBack }, { id: 'settings', run: openSettings }, { id: 'help', run: open('/emergency') }]
+  const { mode, ...values } = useSettings()
+  const openSettings = open(values[mode]?.points ? '/settings/calibration' : '/settings')
+  const header = [{ id: 'back', run: goBack }, { id: 'settings', run: openSettings }, { id: 'help', run: alarm.start }]
   const nav = useGridNav(isHome ? rows : [header, ...rows], { start, onBack: isHome ? undefined : goBack })
   return { ...nav, isHome, openSettings }
 }
