@@ -312,6 +312,7 @@ async def calibrate(ws: WebSocket):
         return
     camera.recording = True
     previous = camera.calibration
+    owner = camera.owner
     try:
         async with asyncio.timeout(15):
             command = await ws.receive_json()
@@ -322,7 +323,6 @@ async def calibrate(ws: WebSocket):
             await ws.send_json({"kept": True})
             return
         if command != "remove":
-            owner = camera.owner
             groups = {}
             for i, name in enumerate(STEPS * 2):
                 if i:
@@ -347,9 +347,7 @@ async def calibrate(ws: WebSocket):
             await ws.send_json({"trial": True})
             async with asyncio.timeout(30):
                 if await ws.receive_json() == "keep":
-                    if candidate is not None and (
-                        camera.owner is None or camera.owner is not owner
-                    ):
+                    if camera.owner is not owner:
                         raise ValueError("The eye camera changed. Start again.")
                     write(camera.weights, candidate)
                     previous = candidate

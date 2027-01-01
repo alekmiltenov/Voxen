@@ -198,7 +198,7 @@ function headset(start, show, wait) {
       else close()
     }
     socket.onopen = () => start === 'remove' ? socket.send('"remove"') : next()
-    socket.onclose = () => fail('The eye camera calibration was not saved. Try again.')
+    socket.onclose = () => fail('The connection to the Voxen server ended. Try again.')
     socket.onmessage = async (event) => {
       const answer = JSON.parse(event.data)
       if (answer.detail) return fail(answer.detail)
