@@ -20,7 +20,7 @@ flowchart LR
   subgraph Server["Local server: backend/"]
     G[Gaze CNN<br/>eye_tracking/]
     H[Head tilt]
-    S[Suggestions<br/>language model + your own habits]
+    S[Suggestions<br/>language model + common phrases<br/>+ your own habits]
     D[(Learned words)]
   end
   W --> M --> I
@@ -40,6 +40,7 @@ need it.
 | --- | --- |
 | `backend/` | FastAPI server. Run from the repository root: `python -m uvicorn backend.main:app` |
 | `eye_tracking/` | The gaze model: collect data, train, predict |
+| `phrases/` | Everyday messages, so that suggestions are useful from the first day |
 | `firmware/` | Sketch for the XIAO ESP32-S3 Sense, see [firmware.md](firmware.md) |
 | `frontend/` | React app. The server delivers the built app at `/` |
 
@@ -49,14 +50,14 @@ Errors always use a 4xx or 5xx status and `{"detail": "a sentence a person can r
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /api/health` | | `{"store": "sqlite" \| "mongodb", "suggestions": "loading" \| "ready" \| "off", "gaze": "loading" \| "ready" \| "off", "camera": bool, "head": bool, "sms": bool, "chat": bool}` |
+| `GET /api/health` | | `{"store": "sqlite" \| "mongodb" \| "memory" (nothing is kept), "suggestions": "loading" \| "ready" \| "off", "gaze": "loading" \| "ready" \| "off", "camera": bool, "head": bool, "sms": bool, "chat": bool}` |
 | `GET /api/vocab/starters?limit=12` | | `{"starters": [{"word": "help", "count": 3}]}` |
 | `POST /api/vocab/sentence` | `{"words": ["I", "need", "water"]}` | `{"stored": 3}` |
-| `POST /api/emergency` | none | `{"message": "SMS delivered"}`. An alert that did not go out is always an error |
+| `POST /api/emergency` | none | `{"message": "SMS delivered"}`. An alert that did not go out is always an error. 504 means that Twilio's answer was lost: nobody knows whether the SMS went out |
 | `POST /api/chat` | `{"messages": [{"role": "user" \| "assistant", "text": "Hi"}]}` | `{"reply": "Hello!", "suggestions": ["How are you?"]}` |
 | `GET`, `POST /api/head/settings` | `{"alpha": 0.5, "threshold": 0.35, "deadzone": 0.2}`: smoothing (1 is none), the tilt in g that starts a direction, and the tilt below which it ends | the same object |
 | `POST /api/head/recenter` | none | `{"x": 0.02, "y": -0.1}`, the new neutral position |
-| `GET`, `POST /api/cnn/settings` | `{"stable_window_size": 3, "min_confidence": 0.5, "low_conf_reset_frames": 3, "stale_timeout_ms": 300}` | the same object |
+| `GET`, `POST /api/cnn/settings` | `{"stable_window_size": 3, "min_confidence": 0.5, "low_conf_reset_frames": 3, "stale_timeout_ms": 1000}`: a direction counts if more than half of the last pictures agree | the same object |
 | `GET /api/camera/stream` | | MJPEG stream of the eye camera |
 
 ## WebSockets

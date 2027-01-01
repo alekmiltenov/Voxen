@@ -1,6 +1,16 @@
+import ssl
 from types import SimpleNamespace
 
 import pytest
+import requests
+from twilio.base.exceptions import TwilioRestException
+from urllib3.exceptions import (
+    MaxRetryError,
+    NameResolutionError,
+    ProtocolError,
+    ProxyError,
+    SSLError,
+)
 
 from backend import sms
 
@@ -25,7 +35,12 @@ def twilio(monkeypatch):
             if isinstance(state, Exception):
                 raise state
             status, code = state if isinstance(state, tuple) else (state, None)
-            return SimpleNamespace(sid="SM1", status=status, error_code=code, error_message="unreachable phone")
+            return SimpleNamespace(
+                sid="SM1",
+                status=status,
+                error_code=code,
+                error_message="unreachable phone",
+            )
 
         class Messages:
             create = staticmethod(answer)
@@ -33,11 +48,9 @@ def twilio(monkeypatch):
             def __call__(self, sid):
                 return SimpleNamespace(fetch=answer)
 
-        def client(*_, http_client):
-            play.http = http_client
-            return SimpleNamespace(messages=Messages())
-
-        monkeypatch.setattr(sms, "Client", client)
+        play.http = SimpleNamespace(timeout=10)
+        client = SimpleNamespace(messages=Messages(), http_client=play.http)
+        monkeypatch.setattr(sms, "make_client", lambda *_: client)
         return sms.send_sms("+15550100", "help")
 
     play.clock = clock
@@ -50,7 +63,10 @@ def test_a_message_that_fails_after_it_was_accepted_is_a_failure(twilio):
 
 
 def test_delivered_is_only_said_when_twilio_says_so(twilio):
-    assert twilio("queued", "sent", "delivered") == {"success": True, "message": "SMS delivered"}
+    assert twilio("queued", "sent", "delivered") == {
+        "success": True,
+        "message": "SMS delivered",
+    }
     assert "not confirmed" in twilio("queued")["message"]
 
 
@@ -65,10 +81,41 @@ def test_a_silent_twilio_does_not_keep_the_person_waiting(twilio):
 
 
 def test_a_refused_message_gives_the_reason_without_account_details(twilio):
-    refused = RuntimeError("POST /Accounts/AC-secret/Messages")
-    refused.msg, refused.code = "The number is not valid", 21211
-    result = twilio(refused)
-    assert not result["success"] and result["error"] == "The number is not valid"
+    url = "/Accounts/AC-secret/Messages"
+    result = twilio(TwilioRestException(400, url, "The number is not valid", 21211))
+    assert result["success"] is False and result["error"] == "The number is not valid"
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [
+        requests.ReadTimeout("private"),
+        requests.ConnectionError(ProtocolError("Connection aborted.")),
+        requests.exceptions.SSLError(
+            MaxRetryError(None, "/", SSLError(ssl.SSLError()))
+        ),
+        TwilioRestException(503, "/Accounts/AC-secret/Messages", "Unavailable"),
+    ],
+)
+def test_a_lost_answer_is_never_called_not_sent(twilio, lost):
+    result = twilio(lost)
+    assert result["success"] is None
+    assert result["error"] == (
+        "Twilio did not answer. Nobody knows whether the SMS went out."
+    )
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        NameResolutionError("api.twilio.com", None, OSError()),
+        ProxyError("Unable to connect to proxy", OSError()),
+        SSLError(ssl.SSLCertVerificationError()),
+    ],
+)
+def test_without_a_connection_it_is_certain_that_nothing_went_out(twilio, reason):
+    result = twilio(requests.ConnectionError(MaxRetryError(None, "/", reason)))
+    assert result["success"] is False and "could not be reached" in result["error"]
 
 
 def test_without_twilio_nothing_is_sent(monkeypatch):

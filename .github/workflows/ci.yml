@@ -21,7 +21,8 @@ jobs:
           python-version: "3.13"
           cache: pip
       # The CPU build of torch is a tenth of the size of the default one.
-      - run: pip install -r requirements.txt pytest --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt pytest ruff==0.17.8
+      - run: ruff check backend start.py
       - run: python -m pytest backend
 
   frontend:
