@@ -58,6 +58,14 @@ async function wearHeadset(page) {
   }
 }
 
+// A finger that stays on this place for some milliseconds.
+async function touch(page, x, y, ms) {
+  const finger = await page.context().newCDPSession(page)
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await page.clock.runFor(ms)
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
 async function assertAll(page, reached) {
   const missed = await page.evaluate((reached) => buttons().filter((_, i) => !reached.includes(i)).map(nameOf), [...reached])
   assert.deepEqual(missed, [], 'not reached')
@@ -195,7 +203,7 @@ test('a failed alert is closed only by a direction that was begun after its firs
   assert.match(await page.locator('.large-text').innerText({ timeout: 2000 }), /NOT sent/)
 })
 
-test('a failed alert is not closed by a key, a tap or a resting pointer that came a little late', async () => {
+test('a failed alert is not closed by a key, a finger or a resting pointer that came a little late', async () => {
   const page = await open('emergency', { rest: true })
   await page.getByRole('button', { name: 'Send the alert' }).click()
   const close = page.getByRole('button', { name: 'Close' })
@@ -206,9 +214,7 @@ test('a failed alert is not closed by a key, a tap or a resting pointer that cam
   await page.mouse.move(x + 20, y + 20)
   await page.mouse.move(x + 21, y + 20)
   await page.clock.runFor(900)
-  await page.mouse.down()
-  await page.clock.runFor(500)
-  await page.mouse.up()
+  await touch(page, x + 20, y + 20, 500)
   await page.clock.runFor(3000)
   await page.keyboard.down('Escape') // still the same press
   assert.equal(await close.count(), 1)
@@ -216,19 +222,43 @@ test('a failed alert is not closed by a key, a tap or a resting pointer that cam
   await close.waitFor({ state: 'detached', timeout: 2000 })
 })
 
-test('a resting pointer selects nothing behind an alert that comes up', async () => {
-  const page = await open('emergency', { rest: true })
-  let alert
-  await page.context().route(/\/api\/emergency/, (route) => (alert = route))
-  await page.getByRole('button', { name: 'Send the alert' }).click()
-  await page.evaluate(() => (location.hash = '#/'))
-  await page.mouse.move(5, 5)
-  await page.getByRole('button', { name: 'Phrases' }).hover()
-  await page.clock.runFor(500)
-  await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
-  await page.locator('.large-text').waitFor()
-  await page.clock.runFor(3000)
-  assert.equal(await page.evaluate(() => location.hash), '#/')
+describe('a resting pointer selects nothing behind an alert that comes up', () => {
+  async function restOn(name, page) {
+    await page.mouse.move(5, 5)
+    await page.getByRole('button', { name }).hover()
+    await page.clock.runFor(500)
+    await page.fail()
+    await page.clock.runFor(3000)
+    await page.keyboard.press('Escape')
+    await page.locator('.large-text', { hasText: 'NOT sent' }).waitFor({ state: 'detached', timeout: 2000 })
+  }
+
+  async function openWithAlert(screen, settings) {
+    const page = await open('emergency', { rest: true, ...settings })
+    let alert
+    await page.context().route(/\/api\/emergency/, (route) => (alert = route))
+    page.fail = async () => {
+      await alert.fulfill({ status: 502, json: { detail: 'Twilio could not be reached' } })
+      await page.locator('.large-text', { hasText: 'NOT sent' }).waitFor()
+    }
+    await page.getByRole('button', { name: 'Send the alert' }).click()
+    await page.evaluate((screen) => (location.hash = `#/${screen}`), screen)
+    return page
+  }
+
+  test('on a screen', async () => {
+    const page = await openWithAlert('')
+    await restOn('Phrases', page)
+    assert.equal(await page.evaluate(() => location.hash), '#/')
+  })
+
+  test('in a question', async () => {
+    const page = await openWithAlert('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.mouse.move(6, 6)
+    await restOn('Yes, keep it', page)
+    assert.equal(await page.getByRole('button', { name: 'Yes, keep it' }).count(), 1)
+  })
 })
 
 test('no sentence covers an alert that may have failed', async () => {
@@ -305,6 +335,16 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     await page.getByRole('button', { name: 'No, go back' }).tap()
     await page.locator('.large-text').waitFor({ state: 'detached', timeout: 2000 })
     assert.equal(await input(page), 'Settings. Input: Head tilt')
+  })
+
+  test('the question keeps the input, also if another page opens behind it', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).click()
+    await page.evaluate(() => (location.hash = '#/speak'))
+    await page.getByRole('button', { name: 'I need', exact: true, includeHidden: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.large-text').waitFor({ state: 'detached', timeout: 2000 })
+    assert.equal(await page.evaluate(() => location.hash), '#/speak')
   })
 
   test('reading the question is no answer', async () => {

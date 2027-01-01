@@ -14,8 +14,9 @@ function flash(element) {
 // happens when the item is selected. In return it gets
 //   tile(id)   the properties for the button of this item
 //   place(id)  moves the focus there
-// The screen that was opened last gets all input, until it closes. onBack is what BACK does.
-export function useGridNav(rows, { start, onBack } = {}) {
+// The screen that was opened last gets all input, until it closes. A dialog keeps it, also if another screen opens behind.
+// onBack is what BACK does.
+export function useGridNav(rows, { start, onBack, isDialog = false } = {}) {
   const { mode, speakFocus } = useSettings()
   const [saved, setFocus] = useState({ id: start })
   const elements = useRef(new Map())
@@ -42,7 +43,7 @@ export function useGridNav(rows, { start, onBack } = {}) {
       setFocus(move(reachable, focus, command, span))
     }
   })
-  useEffect(() => takeInput((command) => onCommand(command)), [])
+  useEffect(() => takeInput((command) => onCommand(command), isDialog), [isDialog])
   // The label counts too: the next words arrive after the focus is already there.
   const label = rows.flat().find(({ id }) => id === focus.id)?.label
   useEffect(() => showFocus(), [focus.id, focus.picked, label])

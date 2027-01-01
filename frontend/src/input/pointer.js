@@ -2,7 +2,7 @@ import { settings } from '../settings.js'
 import { LONGEST_GAP_MS } from './engine.js'
 
 // All listeners at once, before the page sees the event. Returns a function that removes them.
-function listen(handlers) {
+export function listen(handlers) {
   const each = (change) => Object.entries(handlers).forEach(([type, handler]) => window[change](type, handler, true))
   each('addEventListener')
   return () => each('removeEventListener')
@@ -55,9 +55,10 @@ export function listenToSwitch(press) {
 }
 
 // Someone with a head mouse can point but not click. Resting the pointer on a tile selects it, if the settings say so.
-export function watchPointer(showProgress, showRing, onUse) {
+export function watchPointer(act, showProgress, showRing, onUse) {
   const hasMoved = createMovement()
   let tile = null
+  let place = [0, 0] // of the pointer
   let done = null // where it was selected last: the pointer has to leave this place first
   let frame
   let isFinger = false
@@ -69,17 +70,17 @@ export function watchPointer(showProgress, showRing, onUse) {
     showProgress(0)
   }
 
-  function rest(before, rested) {
-    if (!tile.isConnected || tile.closest('[inert]')) return leave() // another screen has opened, also on top
+  function rest(since, before = since, rested = 0) {
+    if (!tile.contains(document.elementFromPoint(...place))) return leave() // another screen has opened, maybe on top
     const now = performance.now()
     rested += Math.min(now - before, LONGEST_GAP_MS)
     const progress = Math.min(rested / settings.get().restMs, 1)
     showProgress(progress)
-    if (progress < 1) return (frame = requestAnimationFrame(() => rest(now, rested)))
+    if (progress < 1) return (frame = requestAnimationFrame(() => rest(since, now, rested)))
     const target = tile
     done = target.getBoundingClientRect()
     leave()
-    target.click()
+    act(() => target.click(), since)
   }
 
   // Not on a button: "Yes, keep it" appears then, and would get the click that was meant for this button.
@@ -91,6 +92,7 @@ export function watchPointer(showProgress, showRing, onUse) {
       noticeUse(event)
       if (!settings.get().rest || event.pointerType !== 'mouse') return
       const { clientX: x, clientY: y } = event
+      place = [x, y]
       if (done && x >= done.left && x <= done.right && y >= done.top && y <= done.bottom) return
       done = null
       const next = event.target.closest('button:not(:disabled)')
@@ -100,7 +102,7 @@ export function watchPointer(showProgress, showRing, onUse) {
       tile = next
       showRing(true)
       tile.focus()
-      rest(performance.now(), 1) // more than 0, because it has begun
+      rest(performance.now())
     },
     // Whoever clicks or touches does not need the ring.
     click: (event) => (tapped = isFinger && event.isTrusted),

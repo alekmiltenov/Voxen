@@ -30,7 +30,7 @@ export function KeepMode() {
     isWorking && { id: 'keep', label: 'Yes, keep it', icon: Check, run: () => change({ before: '' }) },
     { id: 'undo', label: 'No, go back', detail: `by itself in ${left} s`, icon: Undo2, run: goBack },
   ].filter(Boolean)]
-  const nav = useGridNav(rows, { start: 'undo', onBack: goBack })
+  const nav = useGridNav(rows, { start: 'undo', onBack: goBack, isDialog: true })
   return (
     <div className="large-text" role="dialog" aria-modal="true" data-direct>
       <p>Input: {modes[mode].label}</p>

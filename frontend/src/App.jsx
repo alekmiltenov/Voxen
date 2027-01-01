@@ -42,7 +42,7 @@ export default function App() {
           </Routes>
         </HashRouter>
       </div>
-      {before && <KeepMode />}
+      {before && <div inert={!!toRead}><KeepMode /></div>}
       {toRead && <LargeText key={toRead.text} {...toRead} />}
       {isCentering && <p className="look-here">Look here</p>}
     </>
