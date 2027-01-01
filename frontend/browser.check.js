@@ -327,14 +327,28 @@ describe('the alarm', { concurrency: true }, () => {
       window.AudioContext = class extends Loud { constructor() { super(); this.suspend() } }
     })
     await tile(page, 'Emergency').click()
-    await page.clock.runFor(1000)
+    await page.clock.runFor(7000)
+    await page.getByText('SMS was NOT sent').waitFor()
     await page.getByText('The browser stays silent until the first click or key').waitFor()
+    assert.doesNotMatch(await news(page), /the siren keeps going/)
     await page.mouse.click(5, 5)
     await page.waitForFunction(() => window.siren.state === 'running')
     await page.clock.runFor(8000)
     await page.getByText('This browser has no voice').waitFor()
+    assert.match(await news(page), /Call for help out loud, the siren keeps going/)
     assert.match(await news(page), /SMS was NOT sent/)
     assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('without a siren it does not claim the siren keeps going', async () => {
+    const page = await open('')
+    await page.evaluate(() => {
+      window.AudioContext = class { constructor() { throw new Error('blocked') } }
+    })
+    await tile(page, 'Emergency').click()
+    await page.clock.runFor(7000)
+    await page.getByText('This browser has no siren').waitFor()
+    assert.doesNotMatch(await news(page), /the siren keeps going/)
   })
 })
 
@@ -793,6 +807,11 @@ test('scanning waits while a helper types, and goes on when the text field is fo
 
 test('voice settings load late voices and status reflects /api/health honestly', async () => {
   const page = await open('settings/voice')
+  await page.evaluate(() => {
+    speechSynthesis.getVoices = () => [{ voiceURI: 'online-en', name: 'Cloud', lang: 'en-US', localService: false }]
+    speechSynthesis.dispatchEvent(new Event('voiceschanged'))
+  })
+  await page.getByText('Needs an internet connection.').waitFor()
   await page.evaluate(() => {
     speechSynthesis.getVoices = () => [
       { voiceURI: 'bg', name: 'Ivan', lang: 'bg-BG', localService: true },

@@ -18,20 +18,21 @@ function createSiren() {
 }
 
 // Siren and voice call for help, as loud as the app can, until the returned function is called.
-// onSilent(why) is called when they cannot be heard, and with '' when they can again.
-export function startSiren(onSilent) {
+// onState({ isSirenOn, silence }) reports whether the siren can be heard, and why siren or voice cannot.
+export function startSiren(onState) {
   const problem = { siren: '', voice: '' }
+  let siren
   function tell(news) {
     Object.assign(problem, news)
-    onSilent(problem.siren || problem.voice)
+    onState({ isSirenOn: siren?.audio.state === 'running', silence: problem.siren || problem.voice })
   }
 
-  let siren
   try {
     siren = createSiren()
   } catch {
     tell({ siren: 'This browser has no siren' })
   }
+  if (siren?.audio.state === 'running') tell({})
 
   // Browsers stay silent until the first click or key, and who controls Voxen with the eyes does neither.
   const wake = () => siren?.audio.resume()
@@ -56,5 +57,6 @@ export function startSiren(onSilent) {
     if (siren) siren.audio.onstatechange = null
     siren?.audio.close()
     hush()
+    onState({ isSirenOn: false, silence: '' })
   }
 }
