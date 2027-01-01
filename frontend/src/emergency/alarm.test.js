@@ -148,6 +148,17 @@ test('after a reload nothing starts, and nothing false is said', async (t) => {
   assert.equal(reload(), null)
 })
 
+test('damaged saved alarm data becomes nothing', (t) => {
+  let saved = null
+  const value = { getItem: () => saved, setItem: (_, text) => (saved = text) }
+  Object.defineProperty(globalThis, 'sessionStorage', { value, configurable: true })
+  t.after(() => delete globalThis.sessionStorage)
+  for (const item of [{}, 123, { step: 'unknown' }, { step: 'done' }, { step: 'done', text: 123 }, { step: 'done', text: 'ok', why: 123 }]) {
+    saved = JSON.stringify(item)
+    assert.equal(createAlarm({}).get(), null, saved)
+  }
+})
+
 test('only a clear answer counts', async (t) => {
   const NOT_SENT = 'SMS was NOT sent'
   const NOBODY_KNOWS = 'Nobody knows whether the SMS went out'

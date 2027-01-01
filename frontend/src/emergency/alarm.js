@@ -16,10 +16,12 @@ const NOBODY_KNOWS = 'Nobody knows whether the SMS went out'
 
 // After a reload nothing starts by itself, and only what is certain is said.
 function restore(saved) {
-  if (!saved) return null
+  if (!saved || typeof saved !== 'object') return null
   if (saved.step === 'countdown') return { step: 'done', text: NOT_SENT, why: 'This page was reloaded before the time was up.' }
   if (saved.step === 'sending') return { step: 'done', text: NOBODY_KNOWS, why: 'This page was reloaded before the answer came.' }
-  return { ...saved, isLoud: false }
+  if (saved.step !== 'done' || typeof saved.text !== 'string' || !saved.text) return null
+  if (saved.why !== undefined && typeof saved.why !== 'string') return null
+  return { step: 'done', text: saved.text, ...(saved.why && { why: saved.why }), ...(saved.isSent === true && { isSent: true }), isLoud: false }
 }
 
 export function createAlarm({ requestSms, isSelecting, isMeantFor }) {

@@ -73,3 +73,16 @@ test('a reload loses nothing, and nobody waits for ever', async (t) => {
   const { chat } = await import('./chat.js?reloaded')
   assert.deepEqual(chat.get(), { messages: [user('Hello')], error: 'This page was reloaded before the answer came.' })
 })
+
+test('damaged saved chat data becomes nothing', async (t) => {
+  let saved = null
+  const value = { getItem: () => saved }
+  Object.defineProperty(globalThis, 'sessionStorage', { value, configurable: true })
+  t.after(() => delete globalThis.sessionStorage)
+  const bad = [{}, 123, { messages: [null] }, { messages: [{ role: 'other', text: 'hi' }] }, { messages: [], replies: 123 }, { messages: [], error: 123 }]
+  for (const [i, item] of bad.entries()) {
+    saved = JSON.stringify(item)
+    const { chat } = await import(`./chat.js?bad=${i}`)
+    assert.deepEqual(chat.get(), nothing, saved)
+  }
+})
