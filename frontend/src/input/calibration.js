@@ -85,7 +85,7 @@ export function createMiddle({ x, y }) {
 const level = ({ open, shut }, part) => open + (shut - open) * part
 export const isClosed = ({ left, right }, lids) => Math.max(left, right) > level(lids, 0.5)
 
-// A blink on purpose: both eyes closed for 0.3 to 1.5 seconds. True once, when they open again. Shorter is a normal
+// A blink on purpose: both eyes closed for 0.3 to 1.5 seconds. Its duration when they open again. Shorter is a normal
 // blink, longer is a rest. A wink, a lost face (null) or a missing picture is none.
 export function createBlink() {
   let wasOpen = false
@@ -110,6 +110,6 @@ export function createBlink() {
     const duration = time - shutAt
     wasOpen = true
     shutAt = undefined
-    return duration >= 300 && duration <= 1500
+    return duration >= 300 && duration <= 1500 ? duration : false
   }
 }

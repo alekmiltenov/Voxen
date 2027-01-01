@@ -31,8 +31,8 @@ export default function App() {
   // During an alarm the screen below stands still, and afterwards it goes on where it was.
   return (
     <>
-      <div inert={!!(toRead || training || before)}>
-        <Activity mode={isAlarm ? 'hidden' : 'visible'}>
+      <Activity mode={isAlarm ? 'hidden' : 'visible'}>
+        <div inert={!!(toRead || training || before)}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/speak" element={<Speak />} />
@@ -46,11 +46,11 @@ export default function App() {
             <Route path="/settings/:section?" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </Activity>
-      </div>
-      {training ? <Guide start={training} /> : before && <KeepMode />}
-      {toRead && !isAlarm && <LargeText key={toRead.text} {...toRead} />}
-      {!training && isCentering && <p className="look-here">Look here</p>}
+        </div>
+        <div inert={!!toRead}>{training ? <Guide start={training} /> : before && <KeepMode />}</div>
+        {toRead && !isAlarm && <LargeText key={toRead.text} {...toRead} />}
+        {!training && isCentering && <p className="look-here">Look here</p>}
+      </Activity>
       {isAlarm && <Alarm />}
     </>
   )

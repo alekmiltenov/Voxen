@@ -94,6 +94,14 @@ async function assertAccessible(page) {
   assert.deepEqual(found, [])
 }
 
+// A finger that stays on this place for some milliseconds.
+async function touch(page, x, y, ms) {
+  const finger = await page.context().newCDPSession(page)
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await page.clock.runFor(ms)
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
 async function assertAll(page, reached) {
   assert.deepEqual(await missed(page, reached), [], 'not reached')
   assert.deepEqual(page.errors, [])
@@ -242,6 +250,14 @@ describe('the alarm', { concurrency: true }, () => {
     })
   }
 
+  test('a finger on Cancel can finish after the countdown', async () => {
+    const page = await open('SMS in 5 s')
+    await page.clock.runFor(5400)
+    const { x, y } = await tile(page, 'Cancel').boundingBox()
+    await touch(page, x + 20, y + 20, 300)
+    await tile(page, 'Emergency').waitFor({ timeout: 2000 })
+  })
+
   test('without a server it says that no SMS went out, and stays loud', async () => {
     const page = await open('SMS was NOT sent')
     assert.match(await news(page), /The Voxen server does not answer[^]*Call for help out loud, the siren keeps going/)
@@ -353,9 +369,7 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   await page.mouse.move(x + 20, y + 20)
   await page.mouse.move(x + 21, y + 20)
   await page.clock.runFor(900)
-  await page.mouse.down()
-  await page.clock.runFor(500)
-  await page.mouse.up()
+  await touch(page, x + 20, y + 20, 500)
   await page.clock.runFor(3000)
   await page.keyboard.down('Escape') // still the same press
   assert.equal(await close.count(), 1)

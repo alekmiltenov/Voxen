@@ -14,8 +14,8 @@ function play(options, ...parts) {
     const [direction, ms] = part.split(' ')
     if (direction === 'NEW') engine.forget()
     for (const end = time + Number(ms); time < end; time += 20) {
-      const { command } = engine(direction, time)
-      if (command) commands.push(`${command} ${time}`)
+      const { command, begunAt } = engine(direction, time)
+      if (command) commands.push(`${command} ${options.showBegin ? begunAt : time}`)
     }
   }
   return commands
@@ -102,6 +102,11 @@ test('changing a setting while the direction is held is not a new movement', () 
     if (command === 'SELECT') holdMs -= 200 // selected "Hold time: shorter"
   }
   assert.deepEqual(commands, ['SELECT 1100'])
+})
+
+test('a selection says when it was begun', () => {
+  assert.deepEqual(play({ showBegin: true }, 'CENTER 200', 'RIGHT 600', 'DOWN 40', 'RIGHT 600'), ['SELECT 200'])
+  assert.deepEqual(play({ showBegin: true, selectBy: 'CENTER' }, 'CENTER 200', 'LEFT 300', 'CENTER 1200'), ['LEFT 200', 'SELECT 200'])
 })
 
 test('what was held when another screen opened has to be released first', () => {

@@ -1,7 +1,7 @@
 import { settings } from '../settings.js'
 import { createStore } from '../store.js'
 import { createEngine } from './engine.js'
-import { listenToSwitch, watchPointer } from './pointer.js'
+import { listen, listenToSwitch, watchPointer } from './pointer.js'
 import { modes, sources } from './sources.js'
 
 // From sensors, keys and switches to the screen that is on top.
@@ -17,12 +17,13 @@ const KEYS = { ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown:
 export const signal = createStore(true) // false while the chosen sensor is not heard
 export const works = createStore(false) // whether the chosen input has done something since it was chosen
 
-const layers = []
+const screens = []
+const dialogs = [] // cover every screen, also one that opens later
 let isNew = false // another screen is on top since the last sample of the sensor
 let scanning = false
 let nextStep, closed
 
-const toTop = (command) => layers.at(-1)?.(command)
+const toTop = (command) => (dialogs.at(-1) ?? screens.at(-1))?.(command)
 
 // Scanning and sensors wait while a helper types, or they would take the cursor away. A forgotten text field must not
 // stop anybody.
@@ -30,8 +31,51 @@ let typedAt = 0
 const isField = (element) => element?.matches?.(':read-write, select')
 export const isTyping = () => isField(document.activeElement) && performance.now() - typedAt < TYPING_MS
 
-function send(command) {
-  if (command === 'BACK' || !isTyping()) toTop(command)
+// When the present selection was begun: the key or the finger went down, the pointer came to rest, or the direction was
+// first seen.
+let begunAt = 0
+let isOwn = false // Voxen clicks for somebody who cannot
+
+function act(what, since = performance.now()) {
+  begunAt = since
+  isOwn = true
+  what()
+  isOwn = false
+}
+
+let fingerDown = false
+function listenToClicks() {
+  let downAt
+  return listen({
+    pointerdown(event) {
+      if (!event.isPrimary) return
+      fingerDown = true
+      downAt = performance.now()
+    },
+    pointerup(event) {
+      if (event.isPrimary) fingerDown = false
+    },
+    pointercancel(event) {
+      if (!event.isPrimary) return
+      fingerDown = false
+      downAt = undefined
+    },
+    click(event) {
+      if (isOwn) return
+      begunAt = event.detail && downAt !== undefined ? downAt : performance.now() // a screen reader clicks without a finger
+      downAt = undefined
+    },
+  })
+}
+
+// For what comes up by itself. Whatever was begun within its first second was meant for what was there before: a hand
+// shakes, or was a little late.
+export const SETTLED_MS = 1000
+export const isMeantFor = (shownAt, since = begunAt) => since >= shownAt + SETTLED_MS
+export const isSelecting = () => fingerDown || progress.sensor > 0 || progress.pointer > 0
+
+function send(command, since) {
+  if (command === 'BACK' || !isTyping()) act(() => toTop(command), since)
   scanLater() // time to look, after every press and every change
 }
 
@@ -50,7 +94,8 @@ function scanLater() {
 }
 
 // The latest one gets all commands until it gives the input back by calling the returned function.
-export function takeInput(layer) {
+export function takeInput(layer, isDialog) {
+  const layers = isDialog ? dialogs : screens
   layers.push(layer)
   isNew = true
   scanLater()
@@ -64,14 +109,16 @@ export function takeInput(layer) {
 export const showFocus = () => toTop('HERE')
 
 export function startInput(mode) {
+  fingerDown = false
   closed = false
   scanning = modes[mode].scanning
   works.set(!!scanning && !sources[mode]) // choosing with a switch takes two presses at the right moment, which is proof enough
   scanLater()
   showRing(mode !== 'touch')
   const stops = [
+    listenToClicks(),
     listenToKeys(),
-    mode === 'switch' ? listenToSwitch(press) : watchPointer(showProgress, showRing, () => mode === 'touch' && works.set(true)),
+    mode === 'switch' ? listenToSwitch(press) : watchPointer(act, (now) => showProgress('pointer', now), showRing, () => mode === 'touch' && works.set(true)),
     ...(sources[mode] ? [listenToSensor(mode)] : []),
   ]
   return () => stops.forEach((stop) => stop())
@@ -79,25 +126,10 @@ export function startInput(mode) {
 
 // styles.css draws both on the focused tile: the ring that says "you are here", and how far the selection is, 0 to 1.
 const showRing = (visible) => document.documentElement.toggleAttribute('data-ring', visible)
-let progress = 0
-function showProgress(now) {
-  progress = now
-  document.documentElement.style.setProperty('--progress', now)
-}
-
-// A direction is held, the pointer rests, or a finger is still down.
-export const isSelecting = () => progress > 0 || !!document.querySelector('button:active')
-
-// For what comes up by itself. Whatever was begun in the first second was meant for what was there before: a hand
-// shakes, or was a little late.
-export const SETTLED_MS = 1000
-export function whenSettled(isBusy = isSelecting) {
-  let timer = setTimeout(settle, SETTLED_MS)
-  function settle() {
-    isNew = true // a direction that is not steady yet was begun too
-    timer = isBusy() && setTimeout(settle, 100)
-  }
-  return () => !timer
+const progress = { sensor: 0, pointer: 0 } // both can be used at the same time
+function showProgress(by, now) {
+  progress[by] = now
+  document.documentElement.style.setProperty('--progress', Math.max(progress.sensor, progress.pointer))
 }
 
 function listenToSensor(mode) {
@@ -105,7 +137,7 @@ function listenToSensor(mode) {
   const engine = createEngine(options)
   let silence
 
-  function report(direction, time = performance.now()) {
+  function report(direction, time = performance.now(), duration = 0) {
     if (document.hidden) direction = 'NONE'
     if (scanning && closed !== (direction === 'CLOSED')) {
       closed = direction === 'CLOSED'
@@ -119,14 +151,14 @@ function listenToSensor(mode) {
     }
     if (isNew) engine.forget()
     isNew = false
-    const { command, progress } = engine(DIRECTIONS.includes(direction) ? direction : 'NONE', time)
-    showProgress(progress)
+    const { command, progress, begunAt } = engine(DIRECTIONS.includes(direction) ? direction : 'NONE', time)
+    showProgress('sensor', progress)
     if (!command && !pressed) return
     // The first command of a new input only shows that it works, see KeepMode.jsx.
     if (settings.get().before && !works.get()) {
       works.set(true)
       engine.forget() // reading the question is not an answer yet, also if the middle selects
-    } else send(pressed ? (scanning ? 'PRESS' : 'SELECT') : command)
+    } else send(pressed ? (scanning ? 'PRESS' : 'SELECT') : command, pressed ? time - duration : begunAt)
   }
 
   function waitForSilence() {
@@ -143,7 +175,7 @@ function listenToSensor(mode) {
     stop()
     clearTimeout(silence)
     signal.set(true)
-    showProgress(0)
+    showProgress('sensor', 0)
   }
 }
 

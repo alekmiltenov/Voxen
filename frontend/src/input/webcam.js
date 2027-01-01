@@ -68,7 +68,7 @@ function start(read, report, options) {
     const closed = read === eyes && isClosed(point, lids)
     if (!points) {
       live.set({ ...point, pressed })
-      return report(guide.get() ? 'NONE' : pressed ? 'BLINK' : closed ? 'CLOSED' : 'CENTER')
+      return report(guide.get() ? 'NONE' : pressed ? 'BLINK' : closed ? 'CLOSED' : 'CENTER', time, pressed)
     }
 
     if (known !== options()) {
@@ -90,7 +90,7 @@ function start(read, report, options) {
     if (guide.get()) return report('NONE')
     middle.follow(point, direction, time)
     if (!closed) openAt = time
-    if (pressed && selectBy === 'BLINK') report('BLINK')
+    if (pressed && selectBy === 'BLINK') report('BLINK', time, pressed)
     else if (!closed || time - openAt > BLINK_MS) report(direction)
   }
 

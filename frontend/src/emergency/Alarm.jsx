@@ -26,7 +26,7 @@ export function Alarm() {
     { id: 'close', label: 'Close', icon: X, disabled: isSending, run: alarm.close },
   ]
   const rows = inRows(tiles, useColumns(3, 3, 1))
-  const nav = useGridNav(rows, { start: 'cancel', onBack: alarm.close })
+  const nav = useGridNav(rows, { start: 'cancel', onBack: alarm.close, isDialog: true })
 
   return (
     <div className="large-text alarm" role="alertdialog" aria-modal="true" aria-label="Emergency">

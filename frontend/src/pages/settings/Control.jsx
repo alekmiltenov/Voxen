@@ -17,10 +17,11 @@ const directions = [
 // For every sensor: how its directions select and move.
 function engineCards(name, values) {
   const card = (id) => ({ id, value: values[id], set: (value, save = change) => save({ [name]: { ...settings.get()[name], [id]: value } }) })
+  const short = name === 'eyeCamera' ? 'Closed eyes count as "Down".' : 'A short movement only moves.'
   // Whether a blink is recognized has to be tried first, so the guide does that and then saves it.
   const selectBy = (value) => (value === 'BLINK' ? guide.set('BLINK') : card('selectBy').set(value, tryOut))
   return [
-    choice({ ...card('selectBy'), set: selectBy, title: 'Select with', hint: values.selectBy === 'BLINK' ? 'Close both eyes for half a second, then open.' : 'Hold this direction to select. A short movement only moves.', options: values.points ? [...directions, { value: 'BLINK', label: 'Blink' }] : directions }),
+    choice({ ...card('selectBy'), set: selectBy, title: 'Select with', hint: values.selectBy === 'BLINK' ? 'Close both eyes for half a second, then open.' : `Hold this direction to select. ${short}`, options: values.points ? [...directions, { value: 'BLINK', label: 'Blink' }] : directions }),
     values.selectBy !== 'BLINK' && stepper({ ...card('holdMs'), title: 'Hold time', hint: 'How long to hold it until it selects', show: seconds, less: 'Shorter', more: 'Longer', harder: 1 }),
     stepper({ ...card('steadyMs'), title: 'Reaction time', hint: 'Longer ignores small twitches', show: seconds, less: 'Shorter', more: 'Longer', harder: 1 }),
     onOff({ ...card('repeat'), title: 'Keep moving', hint: 'Moves on while a direction is held' }),

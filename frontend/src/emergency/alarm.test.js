@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
+import { isMeantFor } from '../input/input.js'
 import { createAlarm, requestSms } from './alarm.js'
 
 const failed = { text: 'SMS was NOT sent', why: 'no credit' }
@@ -9,11 +10,14 @@ const sent = { isSent: true, text: 'SMS delivered' }
 // An alarm that was just started. answers: what is known after each request.
 function begin(t, answers = [sent], isSelecting = () => false) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  t.mock.method(performance, 'now', () => Date.now())
+  let begunAt
   let requests = 0
-  const alarm = createAlarm({ requestSms: async () => answers[requests++], isSelecting })
+  const alarm = createAlarm({ requestSms: async () => answers[requests++], isSelecting, isMeantFor: (shownAt) => isMeantFor(shownAt, begunAt ?? Date.now()) })
   alarm.start()
   return {
     alarm,
+    select: (time) => (begunAt = time),
     requests: () => requests,
     async pass(ms) {
       for (let passed = 0; passed < ms; passed += 100) {
@@ -50,12 +54,12 @@ test('one press does one thing, also if the hand shakes', async (t) => {
 })
 
 test('a selection that began right after a change does not count', async (t) => {
-  let isSelecting = true
-  const { alarm, pass } = begin(t, [sent], () => isSelecting)
+  const { alarm, pass, select } = begin(t)
+  select(900)
   await pass(2000)
   alarm.close()
   assert.equal(alarm.get().step, 'countdown')
-  isSelecting = false
+  select(1100)
   await pass(200)
   alarm.close()
   assert.equal(alarm.get(), null)

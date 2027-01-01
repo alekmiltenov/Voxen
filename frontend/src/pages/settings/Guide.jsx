@@ -179,7 +179,7 @@ export function Guide({ start }) {
     isProblem && { id: 'again', label: 'Try again', run: () => waiting.current.finish(true) },
     isProblem && { id: 'other', label: `${modes[other].label} instead`, run: useOther },
   ].filter(Boolean)]
-  const nav = useGridNav(rows, { onBack: close })
+  const nav = useGridNav(rows, { onBack: close, isDialog: true })
 
   return (
     <div className="large-text guide" role="dialog" aria-modal="true" aria-label="Calibration" data-direct>

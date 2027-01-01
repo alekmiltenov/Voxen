@@ -1,4 +1,4 @@
-import { isSelecting, SETTLED_MS, whenSettled } from '../input/input.js'
+import { isMeantFor, isSelecting, SETTLED_MS } from '../input/input.js'
 import { get, post } from '../server.js'
 import { createSavedStore } from '../store.js'
 
@@ -22,16 +22,16 @@ function restore(saved) {
   return { ...saved, isLoud: false }
 }
 
-export function createAlarm({ requestSms, isSelecting }) {
+export function createAlarm({ requestSms, isSelecting, isMeantFor }) {
   const alarm = createSavedStore('voxen-alarm', restore, () => sessionStorage)
   let nextStep
-  let isSettled = () => true
+  let shownAt
 
   function show(state) {
+    shownAt = performance.now()
     alarm.set(state)
-    isSettled = whenSettled(isSelecting)
   }
-  const press = (act) => () => isSettled() && act()
+  const press = (act) => () => (shownAt === undefined || isMeantFor(shownAt)) && act()
 
   function count(left, ms = 1000) {
     alarm.set({ ...alarm.get(), left })
@@ -90,4 +90,4 @@ export async function requestSms() {
   }
 }
 
-export const alarm = createAlarm({ requestSms, isSelecting })
+export const alarm = createAlarm({ requestSms, isSelecting, isMeantFor })

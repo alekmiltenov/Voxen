@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { isMeantFor } from './input.js'
 import { createBlink, createMiddle, directionOf, isCalibrated, isClear, measure, thresholds } from './calibration.js'
 
 const seen = (point) => measure([...Array(10).fill({ left: 0, right: 0, ...point }), { x: 8, y: 8, left: 1, right: 1 }, { x: -8, y: -8, left: 1, right: 1 }])
@@ -33,6 +34,16 @@ test('the middle follows somebody who has moved, but not somebody who selects', 
   }
 })
 
+test('a blink already under way when an alert appears cannot close it', () => {
+  const blink = createBlink()
+  const lids = { open: 0, shut: 1 }
+  const open = { left: 0, right: 0 }
+  blink(open, 0, lids)
+  for (let time = 100; time <= 1300; time += 100) blink({ left: 1, right: 1 }, time, lids)
+  const duration = blink(open, 1400, lids)
+  assert.equal(isMeantFor(200, 1400 - duration), false)
+})
+
 test('only a slow blink with both eyes presses, once, when they open', () => {
   const lids = { open: 0, shut: 1 }
   const open = { left: 0, right: 0 }
@@ -41,7 +52,7 @@ test('only a slow blink with both eyes presses, once, when they open', () => {
     const blink = createBlink()
     blink(open, 0, lids)
     for (let time = 100; time <= duration; time += 100) assert.equal(blink(shut, time, lids), false)
-    assert.equal(blink(open, duration + 100, lids), duration >= 300 && duration <= 1500)
+    assert.equal(blink(open, duration + 100, lids), duration >= 300 && duration <= 1500 ? duration : false)
     assert.equal(blink(open, duration + 200, lids), false)
   }
   for (const between of [null, { left: 0, right: 1 }, 'no picture']) {
@@ -64,5 +75,5 @@ test('eyelids that never open or close completely can blink too, after a calibra
   const blink = createBlink()
   blink(drooping, 0, lids)
   for (const time of [100, 200, 300, 400]) blink(shut, time, lids)
-  assert.equal(blink(drooping, 500, lids), true)
+  assert.equal(blink(drooping, 500, lids), 400)
 })
