@@ -1,6 +1,6 @@
 import { Check, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { works } from '../input/input.js'
+import { isMeantFor, works } from '../input/input.js'
 import { cameraError, guide } from '../input/webcam.js'
 import { modes } from '../input/sources.js'
 import { useGridNav } from '../navigation/useGridNav.js'
@@ -17,7 +17,8 @@ const SECONDS = 30
 export function KeepMode() {
   const { mode } = useSettings()
   const error = useStore(cameraError)
-  const isWorking = useStore(works)
+  const workingSince = useStore(works)
+  const [openedAt] = useState(() => performance.now())
   const [left, setLeft] = useState(modes[mode].camera ? 45 : SECONDS)
 
   useEffect(() => {
@@ -28,16 +29,17 @@ export function KeepMode() {
     if (left <= 0) goBack()
   }, [left])
 
+  const keep = () => isMeantFor(Math.max(openedAt, workingSince)) && change({ before: '' })
   const rows = [[
     modes[mode].camera && !error && { id: 'guide', label: 'Calibrate', run: () => guide.set('all') },
-    isWorking && !error && { id: 'keep', label: 'Yes, keep it', icon: Check, run: () => change({ before: '' }) },
+    workingSince && !error && { id: 'keep', label: 'Yes, keep it', icon: Check, run: keep },
     { id: 'undo', label: 'No, go back', detail: `by itself in ${left} s`, icon: Undo2, run: goBack },
   ].filter(Boolean)]
   const nav = useGridNav(rows, { start: 'undo', onBack: goBack, isDialog: true })
   return (
     <div className="large-text" role="dialog" aria-modal="true" aria-label="Keep this change?" data-direct>
       <p>Input: {modes[mode].label}</p>
-      <FitText>{error || (isWorking ? 'Does this work for you?' : mode === 'touch' ? 'Touch here to try it' : mode === 'blink' ? 'Blink slowly to try it' : 'Move once to try it')}</FitText>
+      <FitText>{error || (workingSince ? 'Does this work for you?' : mode === 'touch' ? 'Touch here to try it' : mode === 'blink' ? 'Blink slowly to try it' : 'Move once to try it')}</FitText>
       <Rows rows={rows} nav={nav} />
     </div>
   )

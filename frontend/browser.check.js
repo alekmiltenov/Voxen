@@ -71,7 +71,9 @@ const missed = (page, reached) =>
 async function wearHeadset(page) {
   const address = page.url()
   await page.goto('about:blank') // nothing that was asked before gets an answer now
-  const connected = new Promise((resolve) => page.context().routeWebSocket(/ws\/head/, resolve))
+  let connect
+  const connected = new Promise((resolve) => (connect = resolve))
+  await page.context().routeWebSocket(/ws\/head/, connect)
   await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
   await page.goto(address)
   const socket = await connected
@@ -94,13 +96,17 @@ async function assertAccessible(page) {
   assert.deepEqual(found, [])
 }
 
-// A finger that stays on this place for some milliseconds.
-async function touch(page, x, y, ms) {
+// A finger that stays on this place for some milliseconds, while something else happens.
+async function touch(page, x, y, ms, meanwhile) {
   const finger = await page.context().newCDPSession(page)
   await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await meanwhile?.()
   await page.clock.runFor(ms)
   await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 }
+
+// Until the dialog with this text has the input, which is a moment after it can be seen.
+const dialog = (page, hasText) => page.locator('.large-text', { hasText, has: page.locator(':focus') }).waitFor()
 
 async function assertAll(page, reached) {
   assert.deepEqual(await missed(page, reached), [], 'not reached')
@@ -250,6 +256,22 @@ describe('the alarm', { concurrency: true }, () => {
     })
   }
 
+  test('lifting one finger does not forget another on Cancel', async () => {
+    const page = await open('SMS in 5 s')
+    await page.clock.runFor(5400)
+    const cancel = tile(page, 'Cancel')
+    await cancel.evaluate((button) => {
+      button.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 3, isPrimary: true }))
+      button.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2 }))
+      button.dispatchEvent(new PointerEvent('pointerup', { pointerId: 3, isPrimary: true }))
+    })
+    await page.clock.runFor(200)
+    assert.equal(await cancel.count(), 1)
+    await cancel.evaluate((button) => button.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 2 })))
+    await page.clock.runFor(100)
+    assert.equal(await cancel.count(), 0)
+  })
+
   test('a finger on Cancel can finish after the countdown', async () => {
     const page = await open('SMS in 5 s')
     await page.clock.runFor(5400)
@@ -340,6 +362,7 @@ test('a resting pointer selects nothing behind the alarm', async () => {
   await page.clock.runFor(500)
   await page.evaluate(() => buttons().find((button) => nameOf(button) === 'Help').click())
   await page.clock.runFor(3000)
+  await dialog(page, 'SMS in')
   await page.keyboard.press('Escape')
   await page.getByRole('heading', { name: 'Speak' }).waitFor({ timeout: 2000 })
 })
@@ -369,7 +392,7 @@ test('what appears by itself is not closed by a key, a tap or a resting pointer 
   await page.mouse.move(x + 20, y + 20)
   await page.mouse.move(x + 21, y + 20)
   await page.clock.runFor(900)
-  await touch(page, x + 20, y + 20, 500)
+  await touch(page, x + 20, y + 20, 500, () => page.keyboard.press('Enter'))
   await page.clock.runFor(3000)
   await page.keyboard.down('Escape') // still the same press
   assert.equal(await close.count(), 1)
@@ -449,6 +472,18 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
     assert.equal(await page.evaluate(() => location.hash), '#/speak')
   })
 
+  test('a hand that shakes does not keep anything', async () => {
+    const page = await open('settings/control', { mode: 'head' })
+    await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).tap()
+    const yes = page.getByRole('button', { name: 'Yes, keep it' })
+    await page.clock.runFor(900)
+    await yes.tap()
+    assert.equal(await yes.count(), 1)
+    await page.clock.runFor(200)
+    await yes.tap()
+    await yes.waitFor({ state: 'detached', timeout: 2000 })
+  })
+
   test('reading the question is no answer', async () => {
     const page = await open('settings/control', { mode: 'head' })
     const hold = await wearHeadset(page)
@@ -461,6 +496,7 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
   test('one that works can be kept', async () => {
     const page = await open('settings/control')
     await page.getByRole('button', { name: 'Input: One switch button, key or tap' }).click()
+    await page.clock.runFor(1100)
     await choose(page, 'Yes, keep it')
     await page.reload()
     assert.equal(await input(page), 'Settings. Input: One switch')
@@ -469,7 +505,9 @@ describe('nobody can be locked out by choosing what does not work', { concurrenc
   test('the arrow keys can go back to "Touch"', async () => {
     const page = await open('settings/control', withSwitch)
     await choose(page, 'Input: Touch finger or mouse')
-    for (const key of ['ArrowLeft', 'ArrowLeft', 'Enter']) await page.keyboard.press(key)
+    for (const key of ['ArrowLeft', 'ArrowLeft']) await page.keyboard.press(key)
+    await page.clock.runFor(1100)
+    await page.keyboard.press('Enter')
     await page.reload()
     assert.equal(await input(page), 'Settings. Input: Touch')
   })
