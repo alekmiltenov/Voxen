@@ -45,7 +45,7 @@ test('Speak, Keyboard, the headset and the alarm with a local server', async (t)
   let chrome
   t.after(async () => {
     for (const child of children) {
-      if (!child.pid || child.exitCode !== null) continue
+      if (!child.pid || child.exitCode !== null || child.signalCode) continue
       const stopped = once(child, 'close')
       // A Windows virtual environment starts another Python process.
       try {
