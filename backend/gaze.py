@@ -80,13 +80,6 @@ class Camera(Sensor):
         latest(self.frames, (self.generation, data))
 
     def smooth(self, label, name, confidence):
-        if name == "CLOSED":
-            self.history.clear()
-            self.low = 0
-            self.output.publish(
-                dict(NONE, name=name, ready=True, confidence=confidence)
-            )
-            return
         if confidence < self.settings.min_confidence:
             self.low += 1
             if self.low >= self.settings.low_conf_reset_frames:

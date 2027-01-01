@@ -13,7 +13,7 @@ const LOST_MS = 500 // without a new picture
 const RETRY_MS = 5000
 const CENTER_SAMPLES = 24
 const CENTER_MS = 6000 // then it goes on with the middle it had
-const BLINK_MS = 500 // a blink is not the end of a direction that somebody holds
+export const BLINK_MS = 500 // a blink is not the end of a direction that somebody holds
 const UNCALIBRATED = 0.12 // how far to look or turn
 
 const errors = {
@@ -24,7 +24,7 @@ const errors = {
 
 let hasMiddle = false // while a camera runs that tells directions
 let blinking = false // a blink that can still finish a selection
-let isQuiet = false // while the calibration guide records or practises
+export let isQuiet = false // while the calibration guide records or practises
 let givesUp
 export const isBlinking = () => blinking
 export const quiet = (on) => (isQuiet = on)

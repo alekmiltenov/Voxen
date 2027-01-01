@@ -65,3 +65,13 @@ def test_cancel_and_missing_camera(tmp_path, monkeypatch):
             assert ws.receive_json()["trial"]
             assert camera.calibration is None
         assert camera.calibration is old
+
+
+def test_closed_eyes_need_a_majority():
+    camera = gaze.Camera({})
+    seen = []
+    camera.output.publish = seen.append
+    for name in ("LEFT", "LEFT", "CLOSED", "CLOSED"):
+        camera.smooth(int(name == "LEFT"), name, 0.9)
+    assert [sample["name"] for sample in seen] == ["NONE", "LEFT", "LEFT", "CLOSED"]
+    assert seen[-1]["ready"]

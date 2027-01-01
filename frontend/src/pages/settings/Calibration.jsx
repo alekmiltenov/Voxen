@@ -94,8 +94,8 @@ export function Calibration({ tabs }) {
     },
     server && {
       id: 'eyeGuide', title: 'Eye camera calibration', wide: true,
-      hint: result || (status.repeat ? 'The model changed or the calibration is damaged. Calibrate again.' : status.saved ? 'Calibration saved on this computer.' : 'Calibrate first. Recording takes about 20 seconds. Then practise each direction.'),
-      body: <p>Repeat after moving the headset. Train the model if practice still fails. On five unseen days, correct directions before and after calibration were 32% to 37%, 42% to 75%, 54% to 69%, 66% to 95% and 29% to 68%. Closed eyes still counted as a direction 6% to 9% of the time on two days and 60% to 64% on two others.</p>,
+      hint: result || (status.repeat ? 'The model changed or the calibration is damaged. Calibrate again.' : status.saved ? 'Calibration saved on this computer.' : ''),
+      body: <p>Calibrate for 20 seconds before use and again after moving the headset. Closed eyes can still be mistaken for a direction.</p>,
       buttons: [
         { id: 'eyeStart', label: 'Calibrate eye camera', run: () => start('eyeCamera') },
         ...(status.saved || status.repeat ? [{ id: 'remove', label: 'Remove calibration', run: () => start('remove') }] : []),
