@@ -46,12 +46,13 @@ async function open(screen, settings = {}, [width, height] = sizes.laptop) {
 async function wearHeadset(page) {
   const address = page.url()
   await page.goto('about:blank') // nothing that was asked before gets an answer now
+  let socket // the newest one
   let connect
   const connected = new Promise((resolve) => (connect = resolve))
-  await page.context().routeWebSocket(/ws\/head/, connect)
+  await page.context().routeWebSocket(/ws\/head/, (opened) => connect((socket = opened)))
   await page.context().route(/\/api\/health/, (route) => route.fulfill({ json: {} }))
   await page.goto(address)
-  const socket = await connected
+  await connected
   return async (command, ms) => {
     for (let passed = 0; passed < ms; passed += 50) {
       socket.send(JSON.stringify({ command }))
@@ -219,8 +220,8 @@ test('a failed alert is not closed by a key, a finger or a resting pointer that 
   await page.keyboard.press('Enter')
   await close.tap()
   await page.keyboard.down('Escape')
+  await page.mouse.move(5, 5)
   await page.mouse.move(x + 20, y + 20)
-  await page.mouse.move(x + 21, y + 20)
   await page.clock.runFor(900)
   await touch(page, x + 20, y + 20, 500, () => page.keyboard.press('Enter'))
   await page.clock.runFor(3000)
@@ -241,8 +242,9 @@ describe('a resting pointer selects nothing behind an alert that comes up', () =
     await page.locator('.large-text', { hasText: 'NOT sent' }).waitFor({ state: 'detached', timeout: 2000 })
   }
 
-  async function openWithAlert(screen, settings) {
+  async function openWithAlert(screen, settings, prepare = () => {}) {
     const page = await open('emergency', { rest: true, ...settings })
+    await prepare(page)
     let alert
     await page.context().route(/\/api\/emergency/, (route) => (alert = route))
     page.fail = async () => {
@@ -270,6 +272,34 @@ describe('a resting pointer selects nothing behind an alert that comes up', () =
     await touch(page, x + 20, y + 20, 2000, () => {})
     assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
     assert.equal(await close.count(), 1)
+  })
+
+  test('a pointer that only trembles closes it neither', async () => {
+    const page = await openWithAlert('')
+    await page.mouse.move(5, 5)
+    await page.mouse.move(500, 690) // where "Close" comes up
+    await page.fail()
+    const box = await page.getByRole('button', { name: 'Close' }).boundingBox()
+    assert.ok(box.x < 500 && box.x + box.width > 510 && box.y < 690 && box.y + box.height > 690)
+    await page.clock.runFor(2000)
+    for (const x of [501, 502, 501]) {
+      await page.mouse.move(x, 690)
+      await page.clock.runFor(2000)
+    }
+    assert.equal(await page.locator('.large-text').count(), 1)
+  })
+
+  test('a tilt from before closes it neither, also if the head is back in use only now', async () => {
+    const page = await openWithAlert('settings/control', { mode: 'head' }, async (page) => (page.hold = await wearHeadset(page)))
+    await page.getByRole('button', { name: 'Input: Touch' }).click()
+    await page.clock.runFor(28000)
+    await page.fail()
+    await page.hold('RIGHT', 6000)
+    assert.equal(await page.getByRole('button', { name: 'No, go back' }).count(), 0)
+    assert.equal(await page.locator('.large-text').count(), 1)
+    await page.hold('CENTER', 300)
+    await page.hold('RIGHT', 1500)
+    assert.equal(await page.locator('.large-text').count(), 0)
   })
 
   test('in a question', async () => {
