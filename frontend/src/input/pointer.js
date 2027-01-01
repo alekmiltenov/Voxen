@@ -8,11 +8,12 @@ export function listen(handlers) {
   return () => each('removeEventListener')
 }
 
-// Gives the place where the pointer was before, if it has moved. Browsers also report a movement when the page moves
-// under a pointer that lies still.
+// Gives the place where the mouse was before, if it has moved. Browsers also report a movement when the page moves under
+// a mouse that lies still. A finger has its own place and says nothing about the mouse.
 function createMovement() {
   let last
-  return ({ clientX: x, clientY: y }) => {
+  return ({ pointerType, clientX: x, clientY: y }) => {
+    if (pointerType !== 'mouse') return null
     const before = last
     last = [x, y]
     return before && (before[0] !== x || before[1] !== y) ? before : null
@@ -92,7 +93,7 @@ export function watchPointer(act, showProgress, showRing, onUse) {
       const before = hasMoved(event)
       if (!before) return
       noticeUse(event)
-      if (!settings.get().rest || event.pointerType !== 'mouse') return
+      if (!settings.get().rest) return
       const next = event.target.closest('button:not(:disabled)')
       if (next === tile) return
       leave()
@@ -112,9 +113,9 @@ export function watchPointer(act, showProgress, showRing, onUse) {
       if (settings.get().mode === 'touch') showRing(false)
     },
     pointerout: (event) => {
-      if (event.relatedTarget) return
+      if (event.relatedTarget || event.pointerType !== 'mouse') return
       leave()
-      hasMoved({}) // out of the window, so that the next place is a new one
+      hasMoved({ pointerType: 'mouse' }) // out of the window, so that the next place is a new one
     },
     wheel: leave,
     visibilitychange: () => document.hidden && leave(),

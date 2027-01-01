@@ -296,6 +296,7 @@ describe('a resting pointer selects nothing behind an alert that comes up', () =
     for (const x of [501, 502, 501]) {
       await page.mouse.move(x, 690)
       await page.clock.runFor(2000)
+      await page.touchscreen.tap(700, 100) // a helper who touches the text
     }
     assert.equal(await page.locator('.large-text').count(), 1)
   })
