@@ -119,8 +119,8 @@ Words, settings and camera pictures stay on the computer. Three things can use t
 
 - the emergency SMS ([Twilio](https://www.twilio.com)) and the AI chat ([Groq](https://groq.com)). Both are off until you
   copy `.env.example` to `.env` and fill it in.
-- the voice, if the computer has no English one. The browser may then offer a voice from the internet, which gets every
-  sentence it says. It is marked "online" under **Settings**, **Voice**. An English voice on the computer also speaks offline.
+- the voice, if the computer has no English one or you choose an online voice. Its maker then gets every sentence. Online
+  voices are marked under **Settings**, **Voice**. An English voice on the computer also speaks offline.
 
 ## Good to know
 
@@ -128,8 +128,8 @@ Words, settings and camera pictures stay on the computer. Three things can use t
   such an aid. Never make it the only way to call for help.
 - **After every start, click once in the window and check the volume.** Browsers keep the voice and the siren silent until
   the first click or key.
-- **Turn off sleep on the computer.** Voxen keeps the screen on while it is visible, but not after the lid is closed or the
-  computer goes to sleep.
+- **Turn off sleep and keep the computer plugged in.** Voxen asks the computer to keep the screen on, but a low battery, a
+  closed lid or sleep can still turn it off.
 - This version has not sent a real SMS yet. Send one to yourself before you rely on it.
 - It speaks and suggests English.
 - The eye camera learned from pictures of one person. Even with the 20-second calibration it recognized only 37% to 95%
