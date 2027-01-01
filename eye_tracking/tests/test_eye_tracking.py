@@ -148,12 +148,17 @@ def test_train_stops_without_own_recordings_unless_shipped_is_given(tmp_path, mo
     assert not train.MODEL_PATH.exists()
 
 
-def test_train_with_shipped_trains_shipped_model_and_warns_at_start_and_end(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("has_own", [False, True])
+def test_train_with_shipped_says_at_start_and_end_what_it_does(tmp_path, monkeypatch, capsys, has_own):
     shipped_db = tmp_path / "shipped.db"
     _write_tiny_db(shipped_db)
     monkeypatch.setattr(train, "SHIPPED_DB", shipped_db)
-    monkeypatch.setattr(train, "USER_DB", tmp_path / "missing.db")
+    monkeypatch.setattr(train, "USER_DB", tmp_path / "gaze.db")
     monkeypatch.setattr(train, "MODEL_PATH", tmp_path / "model.pt")
+    monkeypatch.setattr(train, "OWN_MODEL_PATH", tmp_path / "gaze.pt")
+    if has_own:
+        _write_tiny_db(train.USER_DB)
+        train.OWN_MODEL_PATH.write_bytes(b"own")
     monkeypatch.setattr(train, "EPOCHS", 1)
     monkeypatch.setattr(train, "N_FOLDS", 2)
 
@@ -161,9 +166,11 @@ def test_train_with_shipped_trains_shipped_model_and_warns_at_start_and_end(tmp_
 
     assert train.MODEL_PATH.exists()
     out = capsys.readouterr().out
-    notice = f"No recordings of your own in {train.USER_DB}:"
+    notice = train.SHIPPED_ONLY if has_own else f"No recordings of your own in {train.USER_DB}:"
     assert out.count(notice) == 2
     assert out.index(notice) < out.index("Saved weights to") < out.rindex(notice)
+    assert ("Voxen goes on using your own model" in out, "Voxen uses them" in out) == (has_own, not has_own)
+    assert not has_own or train.OWN_MODEL_PATH.read_bytes() == b"own"
 
 
 def test_shipped_model_loads_and_predict_returns_valid_label_and_probability(tmp_path, monkeypatch):
