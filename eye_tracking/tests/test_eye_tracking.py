@@ -2,6 +2,7 @@
 
 import threading
 import time
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -268,7 +269,8 @@ def test_make_group_folds_rejects_direction_with_single_block():
 def test_preview_frames_needs_no_proxy_and_ignores_text(monkeypatch):
     for name in ("HTTP_PROXY", "http_proxy"):  # of a school or company
         monkeypatch.setenv(name, "http://127.0.0.1:1")
-    monkeypatch.setattr(collect.time, "sleep", lambda seconds: pytest.fail("cannot connect"))
+    # Only its own sleep: the server of this test sleeps too, when it stops.
+    monkeypatch.setattr(collect, "time", SimpleNamespace(sleep=lambda seconds: pytest.fail("cannot connect")))
     sample = np.full((64, 64, 3), 120, dtype=np.uint8)
     ok, encoded = cv2.imencode(".jpg", sample)
     assert ok
