@@ -3,6 +3,7 @@
 /* global buttons, nameOf */
 
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { after, describe, test } from 'node:test'
 import axe from 'axe-core'
 import { chromium } from 'playwright-core'
@@ -728,6 +729,45 @@ test('caregiver phrases, undo and pagination work on this device', async () => {
   await page.getByRole('button', { name: 'Next' }).click()
   await page.getByRole('button', { name: 'Open the window' }).click()
   assert.deepEqual(await page.evaluate(() => window.said), ['Open the window'])
+  assert.deepEqual(page.errors, [])
+})
+
+test('removing, undoing or importing while editing does not overwrite another phrase, and undo does not lose later changes', async () => {
+  const page = await open('settings/phrases')
+  // Removing an earlier phrase shifts the edited phrase's index, so Save updates the right one.
+  await page.getByRole('button', { name: 'Edit: Please come here' }).click()
+  await page.getByLabel('Edit phrase').fill('Please come now')
+  await page.getByRole('button', { name: 'Remove: I cannot breathe well' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  let items = await page.locator('.phrase-text').allInnerTexts()
+  assert.equal(items[0], 'Please come now')
+  assert.equal(items[1], 'I am not comfortable')
+
+  // Saving the edit was a later change, so Undo is no longer offered (it would have lost the edit).
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0)
+
+  // Removing a phrase and then adding a new one forgets Undo so the new phrase cannot be lost.
+  await page.getByRole('button', { name: 'Remove: Yes' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 1)
+  await page.getByLabel('New phrase').fill('Bring water')
+  await page.getByRole('button', { name: 'Add' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0)
+
+  // Undo while editing closes the editor instead of keeping a stale index.
+  await page.getByRole('button', { name: 'Remove: Hello' }).click()
+  await page.getByRole('button', { name: 'Edit: No' }).click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  assert.equal(await page.getByLabel('Edit phrase').count(), 0)
+
+  // Import while editing also closes the editor.
+  await page.getByRole('button', { name: 'Edit: Hello' }).click()
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'phrases.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('One\nTwo\n'),
+  })
+  assert.equal(await page.getByLabel('Edit phrase').count(), 0)
+  assert.deepEqual(await page.locator('.phrase-text').allInnerTexts(), ['One', 'Two'])
   assert.deepEqual(page.errors, [])
 })
 

@@ -12,21 +12,25 @@ export function PhrasesSettings({ tabs }) {
   const [note, setNote] = useState('')
   const fileInput = useRef(null)
 
+  function update(next, nextUndo = null) {
+    phrases.set(next)
+    setUndo(nextUndo)
+    setNote('')
+  }
+
   function add() {
     const text = draft.trim()
     if (!text) return
-    phrases.set([...list, text])
+    update([...list, text])
     setDraft('')
-    setNote('')
   }
 
   function saveEdit() {
     if (!editing) return
     const text = editing.text.trim()
     if (!text) return
-    phrases.set(list.map((item, i) => (i === editing.index ? text : item)))
+    update(list.map((item, i) => (i === editing.index ? text : item)))
     setEditing(null)
-    setNote('')
   }
 
   function move(index, delta) {
@@ -34,23 +38,21 @@ export function PhrasesSettings({ tabs }) {
     if (target < 0 || target >= list.length) return
     const next = [...list]
     ;[next[index], next[target]] = [next[target], next[index]]
-    phrases.set(next)
+    update(next)
     if (editing?.index === index) setEditing({ ...editing, index: target })
     else if (editing?.index === target) setEditing({ ...editing, index })
   }
 
   function remove(index) {
-    setUndo({ label: `Removed "${list[index]}"`, list })
-    phrases.set(list.filter((_, i) => i !== index))
+    update(list.filter((_, i) => i !== index), { label: `Removed "${list[index]}"`, list })
     if (editing?.index === index) setEditing(null)
-    setNote('')
+    else if (editing && editing.index > index) setEditing({ ...editing, index: editing.index - 1 })
   }
 
   function restore() {
     if (!undo) return
-    phrases.set(undo.list)
-    setUndo(null)
-    setNote('')
+    update(undo.list)
+    setEditing(null)
   }
 
   function exportFile() {
@@ -69,9 +71,8 @@ export function PhrasesSettings({ tabs }) {
     if (!file) return
     const imported = parsePhrases(await file.text())
     if (!imported.length) return setNote('No phrases found in that file')
-    setUndo({ label: `Imported ${imported.length} phrases`, list })
-    phrases.set(imported)
-    setNote('')
+    update(imported, { label: `Imported ${imported.length} phrases`, list })
+    setEditing(null)
   }
 
   const topRow = [
