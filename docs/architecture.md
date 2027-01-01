@@ -2,8 +2,6 @@
 
 Voxen turns small movements (a gaze, a head tilt, one switch) into speech and actions.
 
-> This is the design the open issues are bringing the code to. Until they are closed, some paths below still differ.
-
 ```mermaid
 flowchart LR
   subgraph Sensors

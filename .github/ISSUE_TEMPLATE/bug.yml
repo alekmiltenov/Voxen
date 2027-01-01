@@ -1,0 +1,38 @@
+name: Bug
+description: Something does not work, or does not do what it says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please do not write real names, phone numbers, keys or Wi-Fi details here.
+  - type: dropdown
+    id: control
+    attributes:
+      label: How do you control Voxen?
+      multiple: true
+      options:
+        - Touch or mouse
+        - Keyboard
+        - Single switch
+        - Webcam
+        - Headset (ESP32 eye camera and head sensor)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Which system and browser?
+      placeholder: Windows 11, Chrome

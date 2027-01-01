@@ -1,67 +1,134 @@
-# Voxen
+<p align="center">
+  <img src="docs/images/demo.gif" width="820" alt="A person builds the sentence I need water with four small head movements, and Voxen says it aloud">
+</p>
 
-AI-powered adaptive communication system for people with motor and speech impairments.
+<h1 align="center">Voxen</h1>
 
-## Tech Stack
+<p align="center">
+  <b>Talk with a look, a small head movement, or one switch.</b><br>
+  A free communication aid for people who cannot speak or use their hands.
+</p>
 
-- Frontend: React + Vite
-- Backend API: FastAPI (`backend/`)
-- Data: MongoDB (default: `mongodb://localhost:27017`)
+<p align="center">
+  <a href="https://github.com/alekmiltenov/Voxen/actions/workflows/ci.yml"><img src="https://github.com/alekmiltenov/Voxen/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black" alt="MIT license"></a>
+</p>
 
-## Prerequisites
+Most communication aids expect one fixed way of using them. Voxen works the other way round: **the technology adapts
+to the person.** It takes whatever movement someone can still make, turns it into words, and says them aloud. It runs on
+an ordinary laptop and works without the internet.
 
-- Python 3.11+
-- Node.js 22.12+
-- npm
-- MongoDB running locally (or set `MONGO_URI` in `.env`)
+## Try it
 
-## 1) Install dependencies
-
-From project root:
-
-```bash
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Then install frontend packages:
+You need [Python](https://www.python.org/downloads/) 3.11 or newer and [Node.js](https://nodejs.org/) 22.12 or newer.
 
 ```bash
-cd frontend
-npm install
+git clone https://github.com/alekmiltenov/Voxen.git
+cd Voxen
+python start.py
 ```
 
-## 2) Run backend (FastAPI)
+On Windows you can also double-click `start.bat`. The first start downloads about 650 MB and takes a few minutes. After that,
+Voxen opens in seconds and works without the internet.
 
-Open a terminal in project root and run:
+No special hardware is needed: use the arrow keys and Enter, or choose another way under **Settings**.
 
-```bash
-python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
-```
+## Ways to control it
 
-Backend URL: `http://localhost:8000`
+| | What you need | How it works |
+| --- | --- | --- |
+| **One switch** | any switch, or one key | rows light up in turn, a press picks |
+| **Webcam: head** | a webcam | turn or nod a little |
+| **Webcam: eyes** | a webcam | look left, right, up or down |
+| **Webcam: blink** | a webcam | a long blink is a press of the switch |
+| **Eye camera** | the [headset](firmware/README.md) | a small neural network reads the direction of the eye |
+| **Head sensor** | the [headset](firmware/README.md) | tilt the head |
+| **Resting pointer** | a head mouse or eye mouse | rest on a tile |
+| **Arrow keys** | a keyboard | move and pick |
 
-## 3) Run frontend (Vite)
+Hold times, speed and sensitivity can be set for each of them, and a guided calibration finds out how far a person can
+look or turn.
 
-Open a second terminal in project root and run:
+## What it does
 
-```bash
-cd frontend
-npm run dev
-```
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/speak.png" alt="Speak: a sentence from words that are already there"></td>
+    <td width="50%"><img src="docs/images/keyboard.png" alt="Keyboard with suggestions"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/pain.png" alt="Pain: where it hurts, and how much"></td>
+    <td width="50%"><img src="docs/images/ai-chat.png" alt="AI chat with short replies to pick from"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/emergency.png" alt="Emergency: siren, countdown and SMS"></td>
+    <td width="50%"><img src="docs/images/settings.png" alt="Settings: every way to control Voxen"></td>
+  </tr>
+</table>
 
-Vite will print the frontend URL (usually `http://localhost:5173`).
+- **Speak**: builds a sentence word by word. The next word is usually already there.
+- **Phrases**: whole sentences, spoken at once. A helper can add their own.
+- **Keyboard**: letters with suggestions for everything else.
+- **Pain**: shows where it hurts and how much.
+- **AI chat**: a conversation partner, with short replies to pick from.
+- **Emergency**: a loud siren at once and an SMS to a helper. It says honestly whether the SMS arrived.
 
-## Quick start on Windows
+## Suggestions that fit
 
-You can also use:
+Every word that does not have to be spelled saves many small movements. So Voxen blends three sources: what people
+commonly say with a communication aid, a language model that runs on the computer, and what this person has said before.
 
-```bat
-start.bat
-```
+How often the wanted word is among the first eight, for someone Voxen does not know yet:
 
-This starts the backend on port `8000` and then launches the frontend dev server.
+| | Voxen suggests the right word |
+| --- | --- |
+| before typing anything | **62%** of the time |
+| after typing one letter | **90%** of the time |
 
-## Environment variables (optional)
+<sub>Measured on 300 sentences (1221 words) that were not used for anything else, from a
+[public collection](phrases/README.md) of everyday messages. Without the server the built-in words reach 57% and 84%.
+It gets better with every sentence the person speaks.</sub>
 
-Copy `.env.example` to `.env` and fill in what you need. Without a value, the default is used or only that feature is off.
+## How it works
+
+<img src="docs/images/how-it-works.svg" width="820" alt="Small movements go from the webcam, the headset, a switch or keys to the browser app, which speaks. The local server adds suggestions and memory">
+
+The browser app holds everything a person needs to be heard: input, screens, voice, and basic suggestions. The local
+server adds the headset, better suggestions and memory. [Architecture](docs/architecture.md) has the details.
+
+## Build the headset
+
+<img src="firmware/wiring.svg" width="560" alt="Four wires connect the motion sensor to the board">
+
+A thumb-sized [XIAO ESP32S3 Sense](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/) with a camera, an MPU6050 motion sensor and four wires.
+[The guide](firmware/README.md) covers wiring, flashing and what to do when nothing arrives.
+
+Everyone's eyes and camera position are different, so train the gaze model with your own pictures.
+[This guide](eye_tracking/README.md) shows how, and how well it works.
+
+No headset at hand? `python -m backend.simulate` plays both sensors.
+
+## Private by default
+
+Words, settings and camera pictures stay on the computer. Only two optional features use the internet: the emergency SMS
+([Twilio](https://www.twilio.com)) and the AI chat ([Groq](https://groq.com)). Copy `.env.example` to `.env` to turn them on.
+
+## Good to know
+
+- Voxen is a student project, not a medical device. Never make it the only way to call for help.
+- It speaks and suggests English.
+- The eye camera was trained with pictures of one person. Everyone else has to
+  [train it](eye_tracking/README.md) first.
+- This version of the headset software has only been tested on a simulated board. The board gets hot: read the
+  [safety notes](firmware/README.md) before anyone wears it.
+
+## Help us make it better
+
+You use a communication aid, or care for someone who does? Tell us what is hard:
+[open an issue](https://github.com/alekmiltenov/Voxen/issues/new/choose). No programming needed. For code, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+Made by [students](https://github.com/alekmiltenov/Voxen/graphs/contributors) for TUES Fest 2026. [MIT license](LICENSE).
+Everyday messages by Keith Vertanen and Per Ola Kristensson, [CC BY 4.0](phrases/README.md).
