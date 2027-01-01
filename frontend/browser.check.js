@@ -908,6 +908,7 @@ test('removing, undoing or importing while editing does not overwrite another ph
     mimeType: 'text/plain',
     buffer: Buffer.from('One\nTwo\n'),
   })
+  await page.getByText('Two', { exact: true }).waitFor() // reading a file takes real time
   assert.equal(await page.getByLabel('Edit phrase').count(), 0)
   assert.deepEqual(await page.locator('.phrase-text').allInnerTexts(), ['One', 'Two'])
   assert.deepEqual(page.errors, [])
