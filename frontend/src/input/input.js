@@ -48,9 +48,9 @@ const fingers = new Set()
 
 // Every finger and the mouse have a pointerId. A click of a screen reader has one that never went down, so it begins now.
 // Older browsers give a click none, and then the last one that went down counts.
-function listenToClicks() {
-  const downAt = {}
-  return listen({
+const downAt = {}
+const listenToClicks = () =>
+  listen({
     pointerdown({ pointerId }) {
       fingers.add(pointerId)
       downAt[pointerId] = downAt[undefined] = performance.now()
@@ -59,7 +59,6 @@ function listenToClicks() {
     pointercancel: ({ pointerId }) => fingers.delete(pointerId),
     click: ({ pointerId }) => isOwn || (begunAt = downAt[pointerId] ?? performance.now()),
   })
-}
 
 // For what comes up by itself. Whatever was begun within its first second was meant for what was there before: a hand
 // shakes, or was a little late.

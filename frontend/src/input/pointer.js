@@ -78,7 +78,9 @@ export function watchPointer(act, showProgress, showRing, onUse) {
   }
 
   function rest(since, before = since, rested = 0) {
-    if (!tile.contains(document.elementFromPoint(...place))) return leave() // another screen has opened, maybe on top
+    // Another screen has opened, maybe on top. Not where the pointer is: the focus can scroll the tile away from there.
+    const { left, right, top, bottom } = tile.getBoundingClientRect()
+    if (!tile.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) return leave()
     const now = performance.now()
     rested += Math.min(now - before, LONGEST_GAP_MS)
     const progress = Math.min(rested / settings.get().restMs, 1)
