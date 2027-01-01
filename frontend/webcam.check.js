@@ -169,30 +169,34 @@ test('calibration problem screen accepts webcam input after one second when allo
 
   // Eyes mode with a prior working calibration stays quiet while recording, then lets the user choose on the problem screen.
   const pt = (x, y) => ({ x, y, dx: 0.002, dy: 0.002, open: 0.01 })
-  const calibrated = { CENTER: pt(0, 0), LEFT: pt(-0.06, 0), RIGHT: pt(0.06, 0), UP: pt(0, -0.06), DOWN: pt(0, 0.06) }
+  // The middle was somewhere else when it was calibrated. Otherwise resting would count as looking left.
+  const calibrated = { CENTER: pt(0.2, 0), LEFT: pt(-0.3, 0), RIGHT: pt(0.3, 0), UP: pt(0, -0.3), DOWN: pt(0, 0.3) }
   const gaze = await open('settings/calibration', { mode: 'webcam', webcam: { points: calibrated, lids: { open: 0.01, shut: 0.38 }, selectBy: 'RIGHT', holdMs: 600 } })
+  // The drawn person would otherwise do what the guide says next.
+  const lookRight = () => gaze.evaluate(() => (window.holding = setInterval(() => (window.goal = { lookX: 1 }), 25)))
+  const rest = () => gaze.evaluate(() => {
+    clearInterval(window.holding)
+    window.goal = {}
+  })
   const movement = gaze.locator('.card', { hasText: 'Your movement' })
   await movement.getByText('Middle').waitFor({ timeout: 15000 })
   await gaze.locator('.look-here').waitFor({ state: 'detached', timeout: 10000 })
   await gaze.getByRole('button', { name: 'Left', exact: true }).click()
-  await gaze.getByText('Look left').waitFor({ timeout: 10000 })
-  // Keep looking right during "Look left": quiet while recording (does not press Stop), and Left fails.
-  await gaze.evaluate(() => {
-    const id = setInterval(() => (window.goal = { lookX: 1 }), 25)
-    window._stopHold = () => clearInterval(id)
-  })
+  await gaze.locator('.guide', { hasText: 'Practice' }).getByText('Look left').waitFor({ timeout: 20000 })
+  // Look right instead: quiet while practising (does not press Stop), and Left fails. So the points from before come back.
+  await lookRight()
+  await gaze.locator('.guide').getByText('Look at the middle').waitFor({ timeout: 10000 })
+  await rest()
   await gaze.getByText('was not recognized').waitFor({ timeout: 10000 })
-  // Still looking right from before the problem screen settled must not answer it.
+  // A look that began before the problem screen settled must not answer it.
+  await lookRight()
   await gaze.waitForTimeout(1500)
   assert.equal(await gaze.getByText('was not recognized').count(), 1)
-  await gaze.evaluate(() => {
-    window._stopHold()
-    window.goal = {}
-  })
+  await rest()
   await movement.getByText('Middle').waitFor({ timeout: 5000 })
   await gaze.waitForTimeout(400)
   // Now a fresh look right selects Stop and closes the guide.
-  await gaze.evaluate(() => (window.goal = { lookX: 1 }))
+  await lookRight()
   await gaze.locator('.guide').waitFor({ state: 'detached', timeout: 6000 })
   assert.deepEqual(gaze.problems, [])
   await gaze.close()

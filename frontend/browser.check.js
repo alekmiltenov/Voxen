@@ -828,6 +828,11 @@ test('keyboard completes prefixes, speaks, and keeps the message across screens'
     await page.getByRole('button', { name }).click()
     assert.equal((await page.locator('.message').innerText()).trim(), text)
   }
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await page.keyboard.press('x')
+  await page.getByRole('button', { name: 'Delete letter' }).click()
+  assert.equal(await page.getByRole('button', { name: 'Undo' }).count(), 0, 'something new was written since')
+  for (const key of 'I need water') await page.keyboard.press(key)
   await page.getByRole('button', { name: 'Back' }).click()
   await page.waitForSelector('.message')
   assert.equal((await page.locator('.message').innerText()).trim(), 'I need water')
@@ -872,6 +877,18 @@ test('caregiver phrases, undo and pagination work on this device', async () => {
   await page.getByRole('button', { name: 'Open the window' }).click()
   assert.deepEqual(await page.evaluate(() => window.said), ['Open the window'])
   assert.deepEqual(page.errors, [])
+})
+
+test('a long phrase fits on its tile, and on a phone at least its beginning', async () => {
+  for (const size of [sizes.laptop, sizes.phone]) {
+    const page = await open('phrases', {}, size)
+    await page.evaluate(() => localStorage.setItem('voxen-phrases', JSON.stringify(Array(12).fill('Please ask the nurse whether I can have my medicine before lunch today, yes'))))
+    await page.reload()
+    await page.locator('.tile').nth(11).waitFor()
+    const [tile, text] = await Promise.all(['.tile', '.tile-label'].map((part) => page.locator(part).first().boundingBox()))
+    assert.ok(text.y > tile.y, 'the beginning')
+    if (size === sizes.laptop) assert.ok(text.y + text.height < tile.y + tile.height, 'the end')
+  }
 })
 
 test('removing, undoing or importing while editing does not overwrite another phrase, and undo does not lose later changes', async () => {

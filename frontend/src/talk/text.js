@@ -12,11 +12,13 @@ export function split(text) {
 // Completes the word that is being typed, or adds one.
 export const addWord = (text, word) => capital([...split(text).words, word, ''].join(' '))
 
-// Appends one typed key: attaches sentence punctuation to the last word and capitalizes the start of a sentence.
+// Appends one typed key: attaches sentence punctuation to the last word, capitalizes the start of a sentence, and
+// keeps 0.5 in one piece.
 export function typeKey(text, key) {
   if (key === ' ') return text && !text.endsWith(' ') ? `${text} ` : text
   if (/^[,?!.]$/.test(key)) return `${text.replace(/\s+$/, '')}${key} `
   if (/^[a-z]$/.test(key) && (!text.trim() || /[.?!]\s+$/.test(text))) return text + key.toUpperCase()
+  if (/^\d$/.test(key) && /\d\. $/.test(text)) return text.trimEnd() + key
   return text + key
 }
 

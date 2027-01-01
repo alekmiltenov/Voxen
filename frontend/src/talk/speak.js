@@ -55,7 +55,7 @@ export function subscribeVoices(listener) {
 function utterance(text, voices) {
   const { voice, rate, pitch } = settings.get()
   const english = voices.filter(({ lang }) => lang.startsWith('en'))
-  const chosen = voices.find((option) => voiceId(option) === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? voices[0]
+  const chosen = voices.find((option) => voiceId(option) === voice) ?? english.find(({ localService }) => localService) ?? english[0] ?? sortVoices(voices)[0]
   return Object.assign(new SpeechSynthesisUtterance(text), { voice: chosen, lang: chosen.lang, rate, pitch })
 }
 

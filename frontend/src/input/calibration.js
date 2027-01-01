@@ -5,7 +5,7 @@ export const steps = ['CENTER', 'LEFT', 'RIGHT', 'UP', 'DOWN']
 export const names = { CENTER: 'Middle', LEFT: 'Left', RIGHT: 'Right', UP: 'Up', DOWN: 'Down', BLINK: 'Blink' }
 const axes = { LEFT: ['x', -1], RIGHT: ['x', 1], UP: ['y', -1], DOWN: ['y', 1] }
 
-export function median(values) {
+function median(values) {
   const sorted = values.toSorted((a, b) => a - b)
   const half = Math.floor(sorted.length / 2)
   return (sorted[half] + sorted[sorted.length - 1 - half]) / 2

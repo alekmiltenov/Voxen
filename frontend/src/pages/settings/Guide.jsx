@@ -137,7 +137,14 @@ async function run(start, show, wait) {
     if (!problem) break
     if (canControl) {
       if (settings.get()[mode] !== before) keep({ [mode]: before })
+      if (before.points) {
+        // The middle from before may be somewhere else by now.
+        show({ title: 'Calibration', message: text.CENTER, mark: '●', at: 'CENTER' })
+        await wait(GET_THERE_MS)
+        centerAgain()
+      }
       quiet(false)
+      if (centering.get()) await wait(FACE_MS, () => !centering.get())
     }
     show({ title: 'Calibration', message: problem, isProblem: true, problemAt: performance.now() })
     const retry = await wait(RETRY_MS)
