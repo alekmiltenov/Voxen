@@ -32,7 +32,7 @@ flowchart LR
 ```
 
 Everything a person needs in order to be heard works without the internet. Only the emergency SMS and the AI chat
-need it.
+need it. If the computer has no English voice, the browser may use one from the internet.
 
 | Folder | What it is |
 | --- | --- |

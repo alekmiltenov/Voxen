@@ -71,7 +71,8 @@ look or turn.
 - **Keyboard**: letters with suggestions for everything else.
 - **Pain**: shows where it hurts and how much.
 - **AI chat**: a conversation partner, with short replies to pick from.
-- **Emergency**: a loud siren at once and an SMS to a helper. It says honestly whether the SMS arrived.
+- **Emergency**: a loud siren at once and, if you set it up, an SMS to a helper a few seconds later. It says honestly
+  whether the SMS arrived.
 
 ## Suggestions that fit
 
@@ -111,12 +112,22 @@ No headset at hand? `python -m backend.simulate` plays both sensors.
 
 ## Private by default
 
-Words, settings and camera pictures stay on the computer. Only two optional features use the internet: the emergency SMS
-([Twilio](https://www.twilio.com)) and the AI chat ([Groq](https://groq.com)). Copy `.env.example` to `.env` to turn them on.
+Words, settings and camera pictures stay on the computer. Three things can use the internet:
+
+- the emergency SMS ([Twilio](https://www.twilio.com)) and the AI chat ([Groq](https://groq.com)). Both are off until you
+  copy `.env.example` to `.env` and fill it in.
+- the voice, if the computer has no English one. The browser may then offer a voice from the internet, which gets every
+  sentence it says. It is marked "online" under **Settings**, **Voice**. An English voice on the computer also speaks offline.
 
 ## Good to know
 
-- Voxen is a student project, not a medical device. Never make it the only way to call for help.
+- Voxen is a student project, not a medical device. Nobody who depends on such an aid has tested it yet. Never make it the
+  only way to call for help.
+- **After every start, click once in the window and check the volume.** Browsers keep the voice and the siren silent until
+  the first click or key.
+- **Turn off sleep on the computer.** Voxen keeps the screen on while it is visible, but not after the lid is closed or the
+  computer goes to sleep.
+- This version has not sent a real SMS yet. Send one to yourself before you rely on it.
 - It speaks and suggests English.
 - The eye camera learned from pictures of one person. Even with the 20-second calibration it recognized only 37% to 95%
   of the directions, [depending on the day](eye_tracking/README.md). The webcam needs no training.

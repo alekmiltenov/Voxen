@@ -10,6 +10,14 @@ import { prepareSuggestions } from './talk/suggest.js'
 findServer()
 prepareSuggestions()
 
+// Looks and head movements do not count as activity for the computer. It would turn the screen off, and the person could
+// not turn it on again. The browser forgets this request whenever the page is hidden.
+function keepScreenOn() {
+  if (!document.hidden) navigator.wakeLock?.request('screen').catch(() => {})
+}
+document.addEventListener('visibilitychange', keepScreenOn)
+keepScreenOn()
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <HashRouter><App /></HashRouter>
