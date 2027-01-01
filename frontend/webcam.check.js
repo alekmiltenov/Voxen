@@ -12,7 +12,7 @@ const app = server.resolvedUrls.local[0]
 const chrome = await chromium.launch({ channel: 'chrome' })
 after(() => Promise.all([chrome.close(), server.close()]))
 
-async function open() {
+async function open(screen = 'settings/control', settings = {}) {
   const page = await chrome.newPage({ viewport: { width: 1366, height: 768 } })
   page.problems = []
   page.on('pageerror', (error) => page.problems.push(error.message))
@@ -22,15 +22,15 @@ async function open() {
   })
   await page.route(/\/api\//, (route) => route.abort())
   await page.addInitScript(drawnPerson)
-  await page.addInitScript(() => {
-    localStorage.voxen ??= JSON.stringify({ scanMs: 3000 })
+  await page.addInitScript((saved) => {
+    localStorage.voxen ??= JSON.stringify({ scanMs: 3000, ...saved })
     new MutationObserver(() => (window.movedAt = performance.now())).observe(document, { subtree: true, attributeFilter: ['data-here'] })
     window.said = []
     speechSynthesis.getVoices = () => [{ name: 'Test', lang: 'en-US', localService: true }]
     speechSynthesis.speak = ({ text }) => text && window.said.push(text)
     window.SpeechSynthesisUtterance = function (text) { this.text = text }
-  })
-  await page.goto(`${app}#/settings/control`)
+  }, settings)
+  await page.goto(`${app}#/${screen}`)
   return page
 }
 
@@ -102,4 +102,36 @@ describe('the webcam is enough', { concurrency: true }, () => {
       assert.deepEqual(page.problems, [])
     })
   }
+})
+
+test('a blink begun before the alarm countdown ends can finish Cancel in Blink mode, and not when eyes do not select', { timeout: 60000 }, async () => {
+  // Wait until MediaPipe is loaded and actively reporting the drawn face (past SILENT_MS = 1500).
+  const waitFace = (page) =>
+    page.waitForFunction(() => performance.now() > 2000 && document.querySelector('.header [data-direct]') && !document.querySelector('[data-lost]'))
+
+  // In Blink mode, closing eyes near the end of the countdown delays sending so opening them cancels.
+  const lids = { open: 0.01, shut: 0.38 }
+  const page = await open('', { mode: 'blink', blink: { lids } })
+  await waitFace(page)
+  await page.getByRole('button', { name: 'Emergency' }).click()
+  await page.getByText('SMS in 1 s').waitFor({ timeout: 10000 })
+  await page.waitForTimeout(300)
+  await page.evaluate(() => (window.goal = { lids: 0 }))
+  await page.waitForTimeout(1000)
+  assert.equal(await page.getByText('SMS was NOT sent').count(), 0, 'the countdown waited for the blink to finish')
+  await page.evaluate(() => (window.goal = {}))
+  await page.locator('.alarm').waitFor({ state: 'detached', timeout: 5000 })
+  assert.deepEqual(page.problems, [])
+  await page.close()
+
+  // Without selectBy BLINK, closing the eyes does not delay the SMS.
+  const gaze = await open('', { mode: 'webcam', webcam: { selectBy: 'RIGHT', lids } })
+  await waitFace(gaze)
+  await gaze.getByRole('button', { name: 'Emergency' }).click()
+  await gaze.getByText('SMS in 1 s').waitFor({ timeout: 10000 })
+  await gaze.waitForTimeout(300)
+  await gaze.evaluate(() => (window.goal = { lids: 0 }))
+  await gaze.getByText('SMS was NOT sent').waitFor({ timeout: 1500 })
+  assert.deepEqual(gaze.problems, [])
+  await gaze.close()
 })

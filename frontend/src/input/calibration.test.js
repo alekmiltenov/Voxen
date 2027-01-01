@@ -77,3 +77,33 @@ test('eyelids that never open or close completely can blink too, after a calibra
   for (const time of [100, 200, 300, 400]) blink(shut, time, lids)
   assert.equal(blink(drooping, 500, lids), 400)
 })
+
+test('a blink is pending only while closed eyes can still become a valid blink', () => {
+  const lids = { open: 0, shut: 1 }
+  const open = { left: 0, right: 0 }
+  const shut = { left: 1, right: 1 }
+  const blink = createBlink()
+  assert.equal(blink.isPending(), false)
+  blink(shut, 0, lids)
+  assert.equal(blink.isPending(), false, 'eyes were not open first')
+  blink(open, 100, lids)
+  assert.equal(blink.isPending(), false)
+  blink(shut, 200, lids)
+  assert.equal(blink.isPending(), true)
+  for (let time = 300; time <= 1600; time += 100) {
+    blink(shut, time, lids)
+    assert.equal(blink.isPending(), true)
+  }
+  blink(shut, 1700, lids)
+  assert.equal(blink.isPending(), false, 'past 1500 ms it can no longer become a valid blink')
+  blink(open, 1800, lids)
+  blink(shut, 1900, lids)
+  assert.equal(blink.isPending(), true)
+  blink({ left: 0, right: 1 }, 2000, lids)
+  assert.equal(blink.isPending(), false, 'a wink forgets the blink')
+  blink(open, 2100, lids)
+  blink(shut, 2200, lids)
+  assert.equal(blink.isPending(), true)
+  blink(null, 2300, lids)
+  assert.equal(blink.isPending(), false, 'a lost face forgets the blink')
+})

@@ -23,7 +23,9 @@ const errors = {
 }
 
 let hasMiddle = false // while a camera runs that tells directions
+let blinking = false // a blink that can still finish a selection
 let givesUp
+export const isBlinking = () => blinking
 export function centerAgain() {
   if (!hasMiddle) return
   centering.set(true)
@@ -54,6 +56,7 @@ function start(read, report, options) {
   function lost() {
     clearTimeout(losing)
     blink(null)
+    blinking = false
     samples.length = 0
     live.set(null)
     report('NONE')
@@ -67,6 +70,7 @@ function start(read, report, options) {
     const pressed = blink(point, time, lids)
     const closed = read === eyes && isClosed(point, lids)
     if (!points) {
+      blinking = !guide.get() && blink.isPending()
       live.set({ ...point, pressed })
       return report(guide.get() ? 'NONE' : pressed ? 'BLINK' : closed ? 'CLOSED' : 'CENTER', time, pressed)
     }
@@ -78,6 +82,7 @@ function start(read, report, options) {
       for (const direction in limits) limits[direction] *= size
     }
     if (centering.get() && !guide.get()) {
+      blinking = false
       if (!closed) samples.push(point)
       if (samples.length < CENTER_SAMPLES) return report('CENTER') // it sees the face, but cannot tell a direction yet
       middle = createMiddle(measure(samples))
@@ -87,7 +92,11 @@ function start(read, report, options) {
     const offset = middle.offset(point)
     const direction = closed ? 'NONE' : directionOf(offset, limits)
     live.set({ ...point, pressed, offset, limits, direction })
-    if (guide.get()) return report('NONE')
+    if (guide.get()) {
+      blinking = false
+      return report('NONE')
+    }
+    blinking = selectBy === 'BLINK' && blink.isPending()
     middle.follow(point, direction, time)
     if (!closed) openAt = time
     if (pressed && selectBy === 'BLINK') report('BLINK', time, pressed)

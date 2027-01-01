@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
+import { createBlink } from '../input/calibration.js'
 import { isMeantFor } from '../input/input.js'
 import { createAlarm, requestSms } from './alarm.js'
 
@@ -113,6 +114,40 @@ test('whoever began to select Cancel in time may finish', async (t) => {
   assert.equal(requests(), 0)
   alarm.close()
   assert.equal(alarm.get(), null)
+})
+
+test('a blink begun before the countdown ends may finish Cancel, but resting eyes cannot hold it forever', async (t) => {
+  const lids = { open: 0, shut: 1 }
+  const open = { left: 0, right: 0 }
+  const shut = { left: 1, right: 1 }
+  const blink = createBlink()
+  const { alarm, requests, pass, select } = begin(t, [sent], () => blink.isPending())
+  blink(open, 5700, lids)
+  await pass(5800)
+  blink(shut, 5800, lids)
+  for (let time = 5900; time <= 6300; time += 100) {
+    await pass(100)
+    blink(shut, time, lids)
+  }
+  assert.equal(requests(), 0)
+  const duration = blink(open, 6400, lids)
+  assert.equal(duration, 600)
+  select(6400 - duration)
+  alarm.close()
+  assert.equal(alarm.get(), null)
+  assert.equal(requests(), 0)
+  t.mock.timers.reset()
+
+  // Eyes closed longer than 1500 ms can no longer become a valid blink, so the SMS goes out.
+  const rest = createBlink()
+  const second = begin(t, [sent], () => rest.isPending())
+  rest(open, 5700, lids)
+  await second.pass(5800)
+  for (let time = 5800; time <= 7500; time += 100) {
+    rest(shut, time, lids)
+    await second.pass(100)
+  }
+  assert.equal(second.requests(), 1)
 })
 
 test('a signal that never rests cannot keep the SMS from going out', async (t) => {

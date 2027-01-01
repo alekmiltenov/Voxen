@@ -3,6 +3,7 @@ import { createStore } from '../store.js'
 import { createEngine } from './engine.js'
 import { listen, listenToSwitch, watchPointer } from './pointer.js'
 import { modes, sources } from './sources.js'
+import { isBlinking } from './webcam.js'
 
 // From sensors, keys and switches to the screen that is on top.
 //
@@ -64,7 +65,7 @@ const listenToClicks = () =>
 // shakes, or was a little late.
 export const SETTLED_MS = 1000
 export const isMeantFor = (shownAt, since = begunAt) => since >= shownAt + SETTLED_MS
-export const isSelecting = () => fingers.size > 0 || progress.sensor > 0 || progress.pointer > 0
+export const isSelecting = () => fingers.size > 0 || progress.sensor > 0 || progress.pointer > 0 || isBlinking()
 
 function send(command, since) {
   if (command === 'BACK' || !isTyping()) act(() => toTop(command), since)
