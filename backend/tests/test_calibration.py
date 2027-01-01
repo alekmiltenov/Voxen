@@ -116,6 +116,18 @@ def test_changed_camera_cannot_keep(tmp_path, monkeypatch):
             assert camera.calibration is old
             assert not gaze.FILE.exists()
 
+            gaze.FILE.write_text("saved")
+            camera.owner = object()
+            with client.websocket_connect("/ws/calibration") as ws:
+                ws.send_json("remove")
+                assert ws.receive_json()["trial"]
+                camera.owner = replacement
+                ws.send_json("keep")
+                assert "changed" in ws.receive_json()["detail"]
+            assert camera.calibration is old
+            assert gaze.FILE.exists()
+            gaze.FILE.unlink()
+
 
 def test_model_off():
     app = FastAPI()
