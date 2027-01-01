@@ -209,7 +209,7 @@ button[aria-pressed='true'] {
 
 .tile-icon + .tile-text .tile-label { font-size: clamp(18px, min(var(--widest), max(var(--label), 19cqh)), 3rem); }
 
-.tile-text .tile-label[data-long='text'] { font-size: clamp(18px, min(7cqi, 18cqh), 1.75rem); }
+.tile-text .tile-label[data-long='text'] { font-size: clamp(18px, min(7cqi, 22cqh), 1.75rem); }
 
 .tile-detail {
   display: block;
